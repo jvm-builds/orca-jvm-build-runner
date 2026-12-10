@@ -1,0 +1,63 @@
+// Shows the plugin's own panel. Plugins have no call for that, but Orca's command line does, so the worker
+// runs `orca plugin open`, with fixed arguments and no shell.
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+
+const PLUGIN_ID = 'workspace-script-runner'
+const PANEL_ID = 'scripts'
+
+/** It takes about a second; past this, something is wrong. */
+const TIMEOUT_MS = 15_000
+
+/** What the command line prints with --json. */
+export type CliAnswer = { ok: boolean; result?: unknown; error?: { code: string; message: string } }
+export type Cli = (args: string[]) => Promise<CliAnswer>
+
+/**
+ * The command line shipped with the Orca app that runs this worker, else the one on the PATH. On Linux it
+ * is called orca-ide: there, `orca` is the screen reader of the desktop.
+ */
+export const cliPath = (appFile: string, platform: string, exists: (path: string) => boolean): string => {
+  const app = appFile.replace(/[\\/][^\\/]*$/, '')
+  if (platform === 'darwin') return [`${app}/../Resources/bin/orca`].find(exists) ?? 'orca'
+  const name = platform === 'win32' ? 'orca.exe' : 'orca-ide'
+  return [`${app}/resources/bin/${name}`].find(exists) ?? name
+}
+
+const runCli: Cli = (args) =>
+  new Promise((resolve) => {
+    const command = cliPath(process.execPath, process.platform, existsSync)
+    execFile(command, [...args, '--json'], { timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+      // It prints its answer when it fails too.
+      try {
+        resolve(JSON.parse(String(stdout)) as CliAnswer)
+      } catch {
+        resolve({ ok: false, error: { code: 'no_answer', message: String(error ?? 'the Orca command line gave no answer') } })
+      }
+    })
+  })
+
+const keysOf = ({ result }: CliAnswer): string[] => ((result as { plugins?: { pluginKey: string }[] } | undefined)?.plugins ?? []).map((plugin) => plugin.pluginKey)
+
+/** Opens the panel in Orca's sidebar, or rejects with Orca's reason. */
+export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
+  // A plugin is not told its key: `local.<id>` from a folder, `<owner>.<id>` once installed.
+  let key = `local.${PLUGIN_ID}`
+  const open = (): Promise<CliAnswer> => cli(['plugin', 'open', key, '--panel', PANEL_ID])
+
+  const openOnce = async (): Promise<void> => {
+    let answer = await open()
+    if (answer.error?.code === 'plugin_not_found') {
+      const installed = keysOf(await cli(['plugin', 'list'])).find((one) => one.endsWith(`.${PLUGIN_ID}`))
+      if (installed) {
+        key = installed
+        answer = await open()
+      }
+    }
+    if (!answer.ok) throw new Error(`Orca could not show the panel: ${answer.error?.message ?? 'no reason given'}`)
+  }
+
+  // Clicks while it opens wait for the same answer.
+  let opening: Promise<void> | undefined
+  return () => (opening ??= openOnce().finally(() => (opening = undefined)))
+}

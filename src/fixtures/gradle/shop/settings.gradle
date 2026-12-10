@@ -1,0 +1,5 @@
+rootProject.name = 'shop'
+
+includeFlat 'app'
+includeFlat 'lib'
+// includeFlat 'legacy'

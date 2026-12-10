@@ -1,0 +1,70 @@
+// The Node side of Gradle support: runs the task listing in the background and fingerprints the
+// build files. Kept apart from gradle.ts so that one stays pure and testable.
+import { spawn } from 'node:child_process'
+import { statSync } from 'node:fs'
+
+export const isWindows = (): boolean => process.platform === 'win32'
+
+export const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** A short hash of the files' paths and modification times: it changes when any of them changes. */
+export const fingerprint = (files: readonly string[]): string => {
+  let hash = 5381
+  const text = files
+    .map((file) => {
+      try {
+        return `${file}@${statSync(file).mtimeMs}`
+      } catch {
+        return `${file}@-`
+      }
+    })
+    .join('|')
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return `${files.length}:${(hash >>> 0).toString(36)}`
+}
+
+export type GradleRun = { ok: boolean; stdout: string; message: string }
+
+const tail = (text: string, lines: number): string => text.trimEnd().split(/\r?\n/).slice(-lines).join('\n')
+
+/**
+ * Runs `command` through the shell in `cwd` and collects its output. Stops it (and its child
+ * processes) after `timeoutMs`. Never rejects: a failure is `ok: false` with a message.
+ */
+export const runGradle = (command: string, cwd: string, timeoutMs: number): Promise<GradleRun> =>
+  new Promise((resolve) => {
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, TERM: 'dumb' } })
+    } catch (error) {
+      resolve({ ok: false, stdout: '', message: `Could not start Gradle: ${String(error)}` })
+      return
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      if (isWindows() && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+      else child.kill('SIGTERM')
+    }, timeoutMs)
+    child.stdout?.on('data', (chunk) => (stdout += String(chunk)))
+    child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      resolve({ ok: false, stdout, message: `Could not start Gradle: ${error.message}` })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      const limit = timeoutMs >= 60000 ? `${Math.round(timeoutMs / 60000)} minutes` : `${Math.round(timeoutMs / 1000)} seconds`
+      if (timedOut) resolve({ ok: false, stdout, message: `Gradle did not answer within ${limit} and was stopped.\n${tail(stderr || stdout, 15)}` })
+      else if (code === 0) resolve({ ok: true, stdout, message: '' })
+      else resolve({ ok: false, stdout, message: `Gradle failed (exit code ${code}).\n${tail(stderr || stdout, 15)}` })
+    })
+  })

@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.1.0",
-  "description": "Find and run package.json scripts of the focused workspace, with monorepo support and package manager detection.",
+  "version": "0.8.2",
+  "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
     "alt": "Workspace Script Runner for Orca: the sidebar panel listing the scripts of a pnpm monorepo"
@@ -36,11 +36,25 @@
         "whenHidden": "keep"
       }
     ],
+    "commands": [
+      {
+        "id": "show-frequent",
+        "title": "Show frequent scripts"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "runs",
+        "icon": "play",
+        "tooltip": "Frequent scripts",
+        "command": "show-frequent"
+      }
+    ],
     "settings": [
       {
         "key": "defaultPackageManager",
-        "title": "Default package manager",
-        "description": "Used when no lock file or packageManager field is found.",
+        "title": "JS: Default package manager",
+        "description": "Runs package.json scripts when neither a packageManager field nor a lock file says which one to use.",
         "type": "string",
         "default": "auto",
         "enum": [
@@ -59,9 +73,117 @@
         ]
       },
       {
+        "key": "scanGradle",
+        "title": "Gradle: List builds",
+        "description": "List Gradle builds (settings.gradle or build.gradle), their modules and tasks.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "gradleDistribution",
+        "title": "Gradle: Distribution",
+        "description": "Run Gradle with the build's wrapper (gradlew), or with a local installation. Builds without a wrapper always use the local installation.",
+        "type": "string",
+        "default": "wrapper",
+        "enum": [
+          "wrapper",
+          "local"
+        ],
+        "enumLabels": [
+          "Wrapper (gradlew)",
+          "Local installation"
+        ]
+      },
+      {
+        "key": "gradleLocalPath",
+        "title": "Gradle: Local installation",
+        "description": "Gradle home folder or gradle executable. Empty: gradle from the PATH.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "gradleArgs",
+        "title": "Gradle: Extra arguments",
+        "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "trackBuildTimes",
+        "title": "Gradle: Track build times",
+        "description": "Experiment. The Frequent tab says how long the Gradle builds of this project took, today and over the last days, wherever they were started. Read from Gradle's own logs; nothing is saved.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "buildTimesDays",
+        "title": "Gradle: Days of build times",
+        "description": "How many days the build times go back, today included. At most 14: Gradle deletes its logs after that.",
+        "type": "integer",
+        "default": 7,
+        "minimum": 2,
+        "maximum": 14
+      },
+      {
+        "key": "shellSyntax",
+        "title": "Terminal: Shell syntax",
+        "description": "How commands are typed into the new terminal: POSIX (bash, zsh, Git Bash) or PowerShell.",
+        "type": "string",
+        "default": "posix",
+        "enum": [
+          "posix",
+          "powershell"
+        ],
+        "enumLabels": [
+          "POSIX (bash, zsh, Git Bash)",
+          "PowerShell"
+        ]
+      },
+      {
+        "key": "notifyOnFinish",
+        "title": "General: Notify when a script finishes",
+        "description": "Shows a desktop notification when a script or Gradle task started from the panel ends.",
+        "type": "string",
+        "default": "always",
+        "enum": [
+          "always",
+          "failures",
+          "never"
+        ],
+        "enumLabels": [
+          "Always",
+          "Only failures",
+          "Never"
+        ]
+      },
+      {
+        "key": "askBeforeRunning",
+        "title": "General: Ask before running",
+        "description": "Tasks and scripts that need a second click to start, separated by commas; * stands for any text. Also asked for a saved command that contains one. Empty: never ask.",
+        "type": "string",
+        "default": "seedDB*"
+      },
+      {
+        "key": "showInStatusBar",
+        "title": "General: Show in status bar",
+        "description": "The status bar item says which scripts run; a click on it opens the Frequent tab.",
+        "type": "string",
+        "default": "always",
+        "enum": [
+          "always",
+          "running",
+          "never"
+        ],
+        "enumLabels": [
+          "Always",
+          "Only while a script runs",
+          "Never"
+        ]
+      },
+      {
         "key": "scanDepth",
-        "title": "Folder scan depth",
-        "description": "How many folder levels below the workspace root are searched for package.json (0 = root only).",
+        "title": "General: Folder scan depth",
+        "description": "How many folder levels below the workspace root are searched for package.json files and Gradle builds (0 = root only).",
         "type": "integer",
         "default": 2,
         "minimum": 0,
@@ -69,7 +191,7 @@
       },
       {
         "key": "frequentlyRunCount",
-        "title": "Frequently run count",
+        "title": "General: Frequently run count",
         "description": "Scripts shown in the Frequent tab, pinned ones excluded.",
         "type": "integer",
         "default": 5,
@@ -93,6 +215,9 @@
     },
     {
       "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
     }
   ]
 }

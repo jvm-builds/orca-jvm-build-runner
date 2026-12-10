@@ -1,8 +1,8 @@
-// Finds package.json files under a workspace root (root + sub-folders up to a depth).
+// Finds package.json files under a workspace root (root + sub-folders up to a depth). Gradle builds: gradle.ts.
 import { detectPackageManager, parsePackageManagerField, type FileReader } from './package-manager'
 import type { PackageManager, ScriptInfo, ScriptProject } from './types'
 
-export type FsPort = FileReader & { listDirs: (path: string) => string[] }
+export type FsPort = FileReader & { listDirs: (path: string) => string[]; listFiles?: (path: string) => string[] }
 
 export type ScanOptions = { depth: number; fallback: PackageManager }
 
@@ -52,5 +52,7 @@ export const scanProjects = (fs: FsPort, rootPath: string, options: ScanOptions)
   }
 
   visit(rootPath.replace(/\/+$/, '') || '/', 0)
-  return projects.sort((a, b) => (a.relPath === '.' ? -1 : b.relPath === '.' ? 1 : a.relPath.localeCompare(b.relPath)))
+  // Root first, then by folder.
+  const rank = (p: ScriptProject): number => (p.relPath === '.' ? 0 : 1)
+  return projects.sort((a, b) => rank(a) - rank(b) || a.relPath.localeCompare(b.relPath))
 }

@@ -47,7 +47,7 @@ svg { width: 100%; height: 100%; display: block; }
 .c-group_head { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding: 0 12px 0 6px; text-align: left; }
 .c-group_head:hover { background: var(--orca-accent); }
 .c-group_chev { width: 14px; height: 14px; flex: none; color: var(--orca-muted-foreground); transition: transform .12s; }
-.c-group.is-open .c-group_chev { transform: rotate(90deg); }
+.c-group.is-open > .c-group_head .c-group_chev { transform: rotate(90deg); }
 .c-group_icon { width: 15px; height: 15px; flex: none; }
 .c-group_name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-group_desc { flex: 1; min-width: 0; font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -55,28 +55,97 @@ svg { width: 100%; height: 100%; display: block; }
 .c-group_body { padding-bottom: 4px; }
 .c-group_body .c-row { padding-left: 26px; }
 
+/* Gradle: build > module > task. Heads are divs (they hold buttons), so they get the button look here. */
+div.c-group_head { cursor: pointer; outline: none; }
+div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
+.c-group_actions { display: none; align-items: center; gap: 1px; flex: none; }
+.c-group_head:hover .c-group_actions, .c-group_head:focus-within .c-group_actions { display: flex; }
+.c-module > .c-group_head { padding-left: 20px; height: 24px; }
+.c-module > .c-group_head .c-group_name { font-weight: 500; }
+.c-module .c-group_body .c-row { padding-left: 40px; }
+.c-build_status { margin: 2px 12px 4px 26px; padding: 6px 8px; border-radius: 6px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
+.c-build_status.is-danger { color: var(--orca-foreground); background: color-mix(in srgb, var(--orca-destructive) 15%, transparent); }
+.c-build_status pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; font: 11px/1.35 var(--orca-font-mono, ui-monospace, monospace); max-height: 120px; overflow: auto; }
+.c-new_btn { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 6px 0 4px; border-radius: 4px; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-new_btn:hover { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); color: var(--orca-foreground); }
+.c-new_icon { width: 12px; height: 12px; }
+.c-mine_head { padding: 4px 12px 2px 26px; font-size: 11px; color: var(--orca-muted-foreground); }
+
+/* Command editor */
+.c-editor { margin: 4px 12px 8px; padding: 8px; border: 1px solid var(--orca-border, var(--orca-input)); border-radius: 6px; background: var(--orca-muted); }
+.c-editor_field { display: block; margin-bottom: 6px; }
+.c-editor_label { display: block; margin-bottom: 2px; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-editor_input { display: block; width: 100%; min-height: 26px; padding: 4px 8px; border: 1px solid var(--orca-input); border-radius: 4px; background: var(--orca-background); color: inherit; font: inherit; line-height: 1.3; outline: none; resize: none; }
+.c-editor_input:focus { border-color: var(--orca-ring); }
+.c-editor_input::placeholder { color: var(--orca-muted-foreground); opacity: .7; }
+.c-editor_input.is-code { font: 12px/1.4 var(--orca-font-mono, ui-monospace, monospace); field-sizing: content; max-height: 90px; overflow-wrap: anywhere; }
+.c-editor_list { display: none; margin: -2px 0 6px; border: 1px solid var(--orca-input); border-radius: 4px; background: var(--orca-background); overflow: hidden; }
+.c-editor.is-typing .c-editor_list:not(:empty) { display: block; }
+.c-editor_item { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; cursor: pointer; }
+.c-editor_item:hover { background: color-mix(in srgb, var(--orca-accent) 60%, transparent); }
+.c-editor_item.is-active { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+/* Two paths may differ at either end only: a long one takes a second line instead of being cut. */
+.c-editor_path { flex: 0 1 auto; min-width: 0; font: 12px var(--orca-font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.c-editor_group { flex: 1 1 0; min-width: 0; font-size: 11px; text-align: right; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-editor_more { padding: 3px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-editor_note { margin-bottom: 4px; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-editor_note.is-warning { color: #e2c08d; }
+.c-editor_note.is-danger { color: #f14c4c; }
+.c-editor_note .c-link_btn { font-size: inherit; color: var(--orca-foreground); text-decoration: underline; }
+.c-editor_actions { display: flex; gap: 6px; margin-top: 8px; }
+.c-btn { height: 24px; padding: 0 10px; border-radius: 4px; font-size: 12px; background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); }
+.c-btn:hover { background: color-mix(in srgb, var(--orca-foreground) 20%, transparent); }
+.c-btn.is-primary { background: var(--orca-primary, #4ec9b0); color: var(--orca-primary-foreground, #0b1f1b); }
+.c-btn.is-plain { background: none; color: var(--orca-muted-foreground); }
+.c-btn:focus-visible, .c-new_btn:focus-visible, .c-ask_btn:focus-visible { outline: 1px solid var(--orca-ring); outline-offset: 1px; }
+
 /* Script row */
 .c-row { position: relative; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 12px; cursor: pointer; outline: none; }
 .c-row:hover, .c-row:focus-visible { background: var(--orca-accent); }
 .c-row:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-row_icon { width: 12px; height: 12px; flex: none; }
-.c-row_name { flex: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-row_name { flex: 0 1 auto; min-width: 0; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-row_desc { flex: 1; min-width: 0; font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-row_meta { flex: none; font-size: 11px; color: var(--orca-muted-foreground); }
 .c-row.is-running .c-row_name { color: #4ec9b0; font-weight: 500; }
+.c-row.is-done .c-row_name, .c-row.is-stopped .c-row_name { color: inherit; font-weight: 500; }
+.c-row.is-failed .c-row_name { color: #f14c4c; font-weight: 500; }
+.c-row.is-done .c-row_meta { color: #4ec9b0; }
+.c-row.is-failed .c-row_meta { color: #f14c4c; }
 
 /* Inline actions: shown on hover/focus like VS Code tree items; running rows always show theirs. */
 .c-row_actions { display: none; align-items: center; gap: 1px; flex: none; }
-.c-row:hover .c-row_actions, .c-row:focus-within .c-row_actions, .c-row.is-running .c-row_actions { display: flex; }
+.c-row:hover .c-row_actions, .c-row:focus-within .c-row_actions, .c-row.is-running .c-row_actions, .c-row.is-asking .c-row_actions { display: flex; }
 .c-row_btn { width: 22px; height: 22px; padding: 4px; border-radius: 4px; color: var(--orca-muted-foreground); }
 .c-row_btn:hover { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); color: var(--orca-foreground); }
+/* A run or a deletion that takes a second click. */
+.c-ask_btn, .c-btn.is-asking { background: #e2c08d; color: #2b2110; font-weight: 600; }
+.c-ask_btn { height: 20px; padding: 0 8px; border-radius: 4px; font-size: 11px; }
 .c-row_btn.is-pinned { color: #e2c08d; }
 .c-row_btn.is-pinned svg path { fill: currentColor; }
+.c-build_status .c-link_btn { font-size: inherit; color: var(--orca-foreground); text-decoration: underline; }
 /* A pinned row keeps its star visible even when actions are hidden. */
 .c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_actions { display: flex; }
-.c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_btn:not(.is-pinned) { display: none; }
+.c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running):not(.is-asking) .c-row_btn:not(.is-pinned) { display: none; }
 
-.c-flat .c-row { padding-left: 12px; }
+/* Frequent and Running: a section per worktree. Rows are not clickable, so their buttons always show. */
+.c-tree { padding-bottom: 8px; }
+.c-tree_head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; }
+.c-tree_icon { width: 13px; height: 13px; flex: none; color: var(--orca-muted-foreground); }
+.c-tree.is-current .c-tree_icon { color: #4ec9b0; }
+.c-tree_name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-tree_hint { flex: none; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-tree_none { padding: 2px 12px 4px 31px; font-size: 12px; color: var(--orca-muted-foreground); }
+.c-tree .c-row { padding-left: 13px; cursor: default; }
+.c-tree .c-row_name { flex: 0 1 auto; max-width: none; min-width: 40px; }
+.c-tree .c-row_desc { flex: 1 1 0; }
+.c-tree .c-row_actions { display: flex; }
+.c-tree .c-row_btn.is-quiet { visibility: hidden; }
+.c-tree .c-row:hover .is-quiet, .c-tree .c-row:focus-within .is-quiet { visibility: visible; }
+.c-tree .c-row_meta { font-variant-numeric: tabular-nums; }
+.c-spinner { display: block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, #4ec9b0 30%, transparent); border-top-color: #4ec9b0; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .c-spinner { animation: none; } }
 
 /* States */
 .c-empty { padding: 32px 16px; text-align: center; }
@@ -85,5 +154,16 @@ svg { width: 100%; height: 100%; display: block; }
 .c-notice { margin: 8px 12px; padding: 8px 10px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, #e2c08d 15%, transparent); border: 1px solid color-mix(in srgb, #e2c08d 40%, transparent); }
 .c-notice.is-danger { background: color-mix(in srgb, var(--orca-destructive) 15%, transparent); border-color: color-mix(in srgb, var(--orca-destructive) 45%, transparent); }
 .c-footer { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+/* How long builds took */
+.c-times { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--orca-border, var(--orca-input)); font-size: 12px; color: var(--orca-muted-foreground); }
+.c-times_head, .c-times_none { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 12px; text-align: left; }
+.c-times_head:hover { background: var(--orca-accent); }
+.c-times_head b { font-weight: 600; color: var(--orca-foreground); }
+.c-times_chev { width: 14px; height: 14px; flex: none; transition: transform .12s; }
+.c-times.is-open .c-times_chev { transform: rotate(90deg); }
+.c-times_row { display: flex; align-items: baseline; gap: 6px; padding: 2px 12px 2px 32px; }
+.c-times_name { min-width: 0; color: var(--orca-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-times_hint { flex: none; font-size: 11px; }
+.c-times_spent { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .c-link_btn { font-size: 12px; color: var(--orca-muted-foreground); }
 .c-link_btn:hover { color: var(--orca-foreground); text-decoration: underline; }

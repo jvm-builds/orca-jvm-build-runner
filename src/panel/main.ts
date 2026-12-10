@@ -1,4 +1,8 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
+import { formatDuration } from '../core/run-status'
+import type { RunnerState } from '../core/types'
+import { createEditor } from './editor'
+import { createEditorBox } from './editor-box'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
 import { renderBody, renderTabs } from './view'
@@ -18,25 +22,88 @@ const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
   tabs.innerHTML = renderTabs(state)
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
+  const { focused, selection } = editorBox.focus()
   list.innerHTML = renderBody(state)
+  editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
+  keepTime()
 }
 
-const store = createStore(orca.plugin.request.bind(orca.plugin), paint)
+/** Counts the seconds of what runs, in place; stops by itself once nothing on screen does. */
+let clock: ReturnType<typeof setInterval> | undefined
+const keepTime = (): void => {
+  const running = list.querySelectorAll<HTMLElement>('[data-since]')
+  running.forEach((el) => (el.textContent = formatDuration(Date.now() - Number(el.dataset.since))))
+  if (running.length > 0) clock ??= setInterval(keepTime, 1000)
+  else {
+    clearInterval(clock)
+    clock = undefined
+  }
+}
+
+const request = orca.plugin.request.bind(orca.plugin)
+const editor = createEditor(
+  request,
+  (state) => {
+    editorBox.update(state)
+    const at = state?.node ?? null
+    if (at !== store.get().editorAt) store.showEditor(at)
+  },
+  {
+    workspaceId: () => store.get().scan?.workspace?.id,
+    done: (runner) => {
+      store.setRunner(runner)
+      void store.refresh()
+    }
+  }
+)
+const editorBox = createEditorBox(editor)
+const store = createStore(request, paint)
+
+/** Opens the editor on a new command, or on the saved one with this id. */
+const openEditor = (el: HTMLElement): void => {
+  const { project: node = '', build: buildId = '', module = null, id } = el.dataset
+  const owner = id && store.get().scan?.projects.find((project) => project.scripts.some((script) => script.saved?.id === id))
+  const saved = owner && owner.scripts.find((script) => script.saved?.id === id)?.saved
+  // The editor has its place in the All tab.
+  if (saved && store.get().tab !== 'all') show('all')
+  if (owner && owner.gradle && saved) void editor.open({ node: owner.path, buildId: owner.gradle.buildId, module: null, ...saved })
+  else if (!id) void editor.open({ node, buildId, module, name: '', line: '' })
+  editorBox.start()
+}
+
 // First paint shows the tabs and "Scanning scripts…" before the worker answers.
 paint(store.get())
 
+/** Builds end outside the panel too: their time is asked for whenever the tab that shows it is looked at. */
+const readTimes = (): void => {
+  if (store.get().tab === 'frequent') void store.loadTimes()
+}
+
 /** One handler per action name; each gets the element that carries the data-* attributes. */
 const actions: Record<string, (el: HTMLElement) => unknown> = {
-  refresh: () => store.refresh(),
-  tab: (el) => store.setTab(el.dataset.tab as ViewTab),
+  refresh: () => store.refresh().then(readTimes),
+  tab: (el) => {
+    store.setTab(el.dataset.tab as ViewTab)
+    readTimes()
+  },
+  times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
   activate: (el) => store.activate(el.dataset.key ?? '', el.dataset.project ?? '', el.dataset.script ?? ''),
+  'run-row': (el) => store.runRow(el.dataset.key ?? ''),
   run: (el) => store.run(el.dataset.project ?? '', el.dataset.script ?? ''),
   stop: (el) => store.stop(el.dataset.key ?? ''),
   restart: (el) => store.restart(el.dataset.key ?? ''),
   focus: (el) => store.focus(el.dataset.key ?? ''),
   pin: (el) => store.pin(el.dataset.key ?? '', el.dataset.pinned !== 'true'),
-  'clear-usage': () => store.clearUsage()
+  'clear-usage': () => store.clearUsage(),
+  'editor-new': openEditor,
+  'editor-pick': (el) => editor.pick(Number(el.dataset.index)),
+  'editor-save': () => editor.save(),
+  'editor-run': () => editor.runOnce(),
+  'editor-close': () => editor.close(),
+  'command-edit': openEditor,
+  'command-remove': (el) => store.removeCommand(el.dataset.id ?? ''),
+  'gradle-refresh': (el) => store.refreshGradle(el.dataset.build ?? '')
 }
 
 const dispatch = (target: EventTarget | null): void => {
@@ -48,24 +115,66 @@ const dispatch = (target: EventTarget | null): void => {
 document.addEventListener('click', (event) => dispatch(event.target))
 document.addEventListener('keydown', (event) => {
   const el = event.target as HTMLElement
-  if (event.key === 'Enter' && el.classList?.contains('c-row')) dispatch(el)
+  if ((event.key === 'Enter' || event.key === ' ') && (el.classList?.contains('c-row') || el.classList?.contains('c-group_head'))) {
+    if (event.key === ' ') event.preventDefault()
+    dispatch(el)
+  }
 })
-search.addEventListener('input', () => store.setQuery(search.value))
+// The worker searches Gradle module tasks (the panel does not hold them all).
+let typing: ReturnType<typeof setTimeout> | undefined
+const refilterSoon = (delay: number): void => {
+  clearTimeout(typing)
+  typing = setTimeout(() => void store.refilter(), delay)
+}
+search.addEventListener('input', () => {
+  store.setQuery(search.value)
+  refilterSoon(120)
+})
 search.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     search.value = ''
     store.setQuery('')
+    refilterSoon(0)
   }
 })
 
 // Terminal open/close fires workspace.changed in bursts: rescan once things settle.
 let timer: ReturnType<typeof setTimeout> | undefined
-const refreshSoon = (): void => {
+const refreshSoon = (delay = 150): void => {
   clearTimeout(timer)
-  timer = setTimeout(() => void store.refresh(), 150)
+  timer = setTimeout(() => void store.refresh().then(readTimes), delay)
 }
 
-orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
-// Fires once on subscribe with the current context, then on each focus or terminal change.
-orca.on('workspace.changed', refreshSoon)
-orca.settings.onDidChange(refreshSoon)
+const endedIn = (runner: RunnerState): string => runner.runs.filter((run) => run.finishedAt !== undefined).map((run) => run.id).join()
+orca.plugin.on('runner.changed', (runner) => {
+  const before = endedIn(store.get().runner)
+  store.setRunner(runner)
+  if (endedIn(runner) !== before) readTimes()
+})
+// A click on the status bar item: it reaches a loaded panel as an event, and one it opens through its question.
+const show = (tab: ViewTab): void => {
+  search.value = ''
+  store.show(tab)
+  readTimes()
+}
+orca.plugin.on('panel.show', ({ tab }) => show(tab))
+void orca.plugin.request('panel.tab').then(
+  ({ tab }) => tab && show(tab),
+  () => undefined
+)
+// Gradle finished (or failed) listing a build's tasks: show them.
+orca.plugin.on('gradle.changed', () => {
+  refreshSoon()
+  void editor.refresh()
+})
+// Fires once on subscribe with the current context, then on each focus or terminal change. Agents rename
+// their terminals all the time: a new title alone is no reason to scan the disk.
+let context: string | undefined
+orca.on('workspace.changed', (event) => {
+  const { workspaceId, branch, displayName, terminals = [] } = event.context ?? {}
+  const next = JSON.stringify([workspaceId, branch, displayName, terminals.map((terminal) => terminal.id).sort()])
+  if (next === context) return
+  context = next
+  refreshSoon()
+})
+orca.settings.onDidChange(() => refreshSoon())

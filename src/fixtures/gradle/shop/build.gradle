@@ -1,0 +1,5 @@
+subprojects {
+    if (name == 'app') {
+        apply from: "$rootProject.projectDir/gradle/deploy.gradle"
+    }
+}
