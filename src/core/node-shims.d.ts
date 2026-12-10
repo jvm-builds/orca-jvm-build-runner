@@ -36,12 +36,14 @@ declare module 'node:crypto' {
 declare module 'node:os' {
   export function homedir(): string
   export function tmpdir(): string
+  export function userInfo(): { shell: string | null }
 }
 
 declare module 'node:child_process' {
-  type Stream = { on(event: 'data', listener: (chunk: unknown) => void): void }
+  type Stream = { on(event: 'data', listener: (chunk: unknown) => void): void; setEncoding(encoding: 'utf8'): void }
   export type ChildProcess = {
     pid?: number
+    exitCode: number | null
     stdout: Stream | null
     stderr: Stream | null
     kill(signal?: string): boolean
@@ -52,7 +54,11 @@ declare module 'node:child_process' {
     command: string,
     options: { cwd?: string; shell?: boolean; windowsHide?: boolean; env?: Record<string, string | undefined> }
   ): ChildProcess
-  export function spawn(command: string, args: string[], options?: { windowsHide?: boolean }): ChildProcess
+  export function spawn(
+    command: string,
+    args: string[],
+    options?: { windowsHide?: boolean; detached?: boolean; stdio?: ['ignore', 'pipe', 'ignore']; env?: Record<string, string | undefined> }
+  ): ChildProcess
   export function execFile(
     file: string,
     args: string[],

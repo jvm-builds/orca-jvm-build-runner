@@ -17,8 +17,8 @@ export const askButton = (icon: IconName, action: string, label: string, data: s
     : iconButton(icon, action, label, data)
 
 /** Runs the build's tool for what its files do not say. */
-export const listAllButton = (tool: Tool, buildId: string): string =>
-  `<button class="c-link_btn" data-action="tasks-refresh" data-build="${esc(buildId)}" title="Runs this build's ${TOOLS[tool].label}: only do it for code you trust.">List all ${tool === 'gradle' ? 'tasks' : 'goals'}</button>`
+export const listAllButton = (tool: Tool, buildId: string, text = `List all ${tool === 'gradle' ? 'tasks' : 'goals'}`): string =>
+  `<button class="c-link_btn" data-action="tasks-refresh" data-build="${esc(buildId)}" title="Runs this build's ${TOOLS[tool].label}: only do it for code you trust.">${text}</button>`
 
 export const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`

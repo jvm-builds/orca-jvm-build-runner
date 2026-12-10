@@ -288,7 +288,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     const settings = await readSettings(orca)
     // Modules that only a profile brings can have plugins of their own.
     const profiles = build.tool === 'maven' ? [...new Set(build.modules.flatMap((one) => one.profile ?? []))] : []
-    lists.request(build, listCommand(programFor(build, settings), isWindows(), settings[build.tool].args, profiles))
+    lists.request(build, listCommand(programFor(build, settings), isWindows(), settings[build.tool].args, profiles), settings.shell)
     return { listing: true }
   })
 

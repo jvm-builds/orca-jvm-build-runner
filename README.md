@@ -31,12 +31,12 @@
 
 ## 🚀 Install
 
-In Orca, **Settings → Plugins → Add plugin → From a Git URL…**, with `https://github.com/ojacquemart/orca-jvm-build-runner`.
+In Orca, **Settings → Plugins → Add plugin → From a Git URL…**, with `https://github.com/jvm-builds/orca-jvm-build-runner`.
 
 Or on the command line:
 
 ```sh
-orca plugin install ojacquemart/orca-jvm-build-runner
+orca plugin install jvm-builds/orca-jvm-build-runner
 ```
 
 The plugin runs code (a small Node worker), so Orca asks for approval first: the command exits with
@@ -44,7 +44,7 @@ The plugin runs code (a small Node worker), so Orca asks for approval first: the
 fingerprint. Run it again with that fingerprint to approve:
 
 ```sh
-orca plugin install ojacquemart/orca-jvm-build-runner --approve <fingerprint>
+orca plugin install jvm-builds/orca-jvm-build-runner --approve <fingerprint>
 ```
 
 > Plugins must be turned on in **Settings → Plugins**.
@@ -175,7 +175,7 @@ deletes its logs after 14.
 | Maven: Local installation | Maven home folder, or an executable: `mvn`, or `mvnd`, the Maven Daemon; empty = `mvn` from the PATH | empty |
 | Maven: Extra arguments | Added to every run, e.g. `-T1C` | empty |
 | Maven: Build needed modules | Phases run on one module also run on the modules it needs (`-am`) | on |
-| Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
+| Terminal: Shell syntax | The shell of your terminals, `POSIX` (bash, zsh, Git Bash) or `PowerShell`: commands are typed for it, and task listings use its variables | `POSIX` |
 | General: Notify when a task finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for builds (0 = root only, max 4) | `2` |
@@ -201,7 +201,7 @@ Folders such as `build`, `out`, `target`, `node_modules` and hidden ones are nev
 with `tasks.register(...)` / `task x` in the build file, `gradle/*.gradle` and `buildSrc`. **List all tasks** runs
 `gradlew tasks --all --console=plain -q` in the background (in the build folder, stopped after 5 minutes); the result
 is kept. When the build files change, the build says the tasks may be out of date; click ↻ on it to ask Gradle again.
-If Gradle fails, its error shows on the build.
+If Gradle fails, its error shows on the build, next to **Try again**.
 
 **Finding Maven's goals.** The plugin reads the poms as Maven does, parents included, and then what each plugin says of
 itself in its jar, in Maven's local repository. Maven does not run for that. A plugin that was never downloaded has
@@ -218,8 +218,9 @@ With **Distribution** set to *Local installation*, or for a build without a wrap
 **Local installation** of that tool, or `gradle` / `mvn` from the PATH.
 
 **Finding Java.** Tasks run in your terminals, with all that your shell sets up. **List all tasks** and **List all goals**
-run outside of them: on Windows with the environment variables of Windows itself, `JAVA_HOME` among them, elsewhere with
-the `PATH` of your login shell. Java must be found there too.
+run outside of them, but with the same environment variables: the plugin starts your shell in the background, as a
+terminal does, and reads its `PATH`, `JAVA_HOME` and the rest from it. A Java that works in your terminals is found there
+too. On Windows that is Git Bash or PowerShell, whichever **Terminal: Shell syntax** names, elsewhere your login shell.
 
 **Knowing when a run ends.** Orca does not tell plugins when a terminal's command ends, so the line typed into the
 terminal saves the command's exit code to a small file when it ends, however it ends:
@@ -253,11 +254,12 @@ for **List all tasks** again.
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
-local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**. On Windows
-it then asks PowerShell for your environment variables, which Orca does not hand to plugins, and passes them on to Gradle
-or Maven. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times** on, it
-also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends nothing
-over the network; Gradle and Maven may download what your build needs, as they do on the command line.
+local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**. It then
+starts your shell to read your environment variables, as Orca hands few of them to plugins, and passes them on to
+Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
+saved or logged. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times**
+on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends
+nothing over the network; Gradle and Maven may download what your build needs, as they do on the command line.
 
 ## 🗺️ Limitations
 
@@ -271,7 +273,7 @@ over the network; Gradle and Maven may download what your build needs, as they d
 No build step: Orca loads the TypeScript files as they are.
 
 ```sh
-git clone https://github.com/ojacquemart/orca-jvm-build-runner.git && cd orca-jvm-build-runner
+git clone https://github.com/jvm-builds/orca-jvm-build-runner.git && cd orca-jvm-build-runner
 orca plugin dev load .       # prints a fingerprint: run it again with --approve <fingerprint>
 orca plugin types .          # typings, then: npx -p typescript tsc -p .
 orca plugin test . --json    # unit tests: core logic, worker, panel store and view

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "jvm-build-runner",
   "name": "JVM Build Runner",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
@@ -135,7 +135,7 @@
       {
         "key": "shellSyntax",
         "title": "Terminal: Shell syntax",
-        "description": "How commands are typed into the new terminal: POSIX (bash, zsh, Git Bash) or PowerShell.",
+        "description": "The shell of your terminals: POSIX (bash, zsh, Git Bash) or PowerShell. Commands are typed for it, and task listings use its variables, such as PATH.",
         "type": "string",
         "default": "posix",
         "enum": [

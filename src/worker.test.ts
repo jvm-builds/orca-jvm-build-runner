@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) over a mock host.
 import { createHash } from 'node:crypto'
-import { rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import type { JsonValue } from 'orca'
@@ -616,6 +616,10 @@ const answers = async (worker: Awaited<ReturnType<typeof scanned>>, times: numbe
 test('Gradle: the tasks a module gets from a shared script, once Gradle listed them', async () => {
   // Lists that other tests saved.
   rmSync(`${CACHE}/tasks`, { recursive: true, force: true })
+  // Each shell that is asked for its variables leaves a line.
+  const home = process.env.HOME!
+  ensureDir(home)
+  for (const file of ['.bash_profile', '.zprofile']) writeFileSync(`${home}/${file}`, 'echo asked >> "$HOME/asked"\n')
   const buildId = `gradle:${SHOP}`
   const settings = (home: string) => ({ gradleDistribution: 'local', gradleLocalPath: home })
   const host = workspaceHost('local', {}, ROOT, settings(fakeTool('gradle', 1, 'ERROR: JAVA_HOME is not set')))
@@ -628,8 +632,9 @@ test('Gradle: the tasks a module gets from a shared script, once Gradle listed t
   await worker.request('tasks.refresh', { buildId })
   await answers(worker, 1)
   const failed = await look()
-  assert.deepEqual([failed.tasks, failed.app], ['error', ['assemble', 'bootRun', 'build', 'check', 'clean', 'test']])
-  assert.match(failed.error ?? '', /^Gradle failed \(exit code 1\)\.\nERROR: JAVA_HOME is not set\n\nYour terminals may set JAVA_HOME on their own/)
+  const basic = ['assemble', 'bootRun', 'build', 'check', 'clean', 'test']
+  assert.deepEqual([failed.tasks, failed.app], ['error', basic])
+  assert.match(failed.error ?? '', /^Gradle failed \(exit code 1\)\.\nERROR: JAVA_HOME is not set\n\nThis ran with the variables of .+, so java must be found there\./)
 
   host.respond('settings.get', { settings: settings(fakeTool('gradle', 0, 'Build tasks', '-----------', 'app:deployToStaging - %OS%', 'app:test')) })
   // Like JAVA_HOME, Orca does not hand this one to plugins; every Windows has it.
@@ -638,7 +643,27 @@ test('Gradle: the tasks a module gets from a shared script, once Gradle listed t
   await worker.request('tasks.refresh', { buildId })
   await answers(worker, 2)
   if (OS) process.env.OS = OS
-  assert.deepEqual(await look(), { tasks: 'listed', error: null, app: [`deployToStaging: ${isWindows() ? 'Windows_NT' : '%OS%'}`, 'test'] })
+  const listed = { tasks: 'listed', error: null, app: [`deployToStaging: ${isWindows() ? 'Windows_NT' : '%OS%'}`, 'test'] }
+  assert.deepEqual(await look(), listed)
+
+  host.respond('settings.get', { settings: settings(fakeTool('gradle', 1, 'no network')) })
+  await worker.request('tasks.refresh', { buildId })
+  await answers(worker, 3)
+  assert.deepEqual(await look(), { ...listed, tasks: 'error', error: 'Gradle failed (exit code 1).\nno network' }, 'the last list stays')
+  assert.equal(readFileSync(`${home}/asked`, 'utf8'), 'asked\nasked\n', 'only anew after a failure')
+})
+
+test('a failed listing is not brought up again after a restart of Orca', async () => {
+  const buildId = `gradle:${SHOP}`
+  const stateAfterRestart = async () => {
+    const { builds } = await (await mountWorker(plugin, { host: workspaceHost('local') })).request('scripts.scan', {})
+    const { tasks, error } = builds.find((one) => one.id === buildId)!
+    return [tasks, error]
+  }
+  assert.deepEqual(await stateAfterRestart(), ['listed', null], 'the test above ended with a failure')
+  // Version 0.2.1 saved failures.
+  writeFileSync(listFile(buildId), JSON.stringify({ version: 1, build: buildId, fingerprint: 'x', listedAt: 1, tasks: null, error: 'JAVA_HOME is not set' }))
+  assert.deepEqual(await stateAfterRestart(), ['files', null])
 })
 
 test('Maven: why plugins are still missing after it was asked for them', async () => {

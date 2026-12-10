@@ -8,8 +8,9 @@ import type { BuildDef, ModuleTasks } from '../core/build'
 import { parseTasksOutput } from '../core/gradle'
 import { fingerprint, runTool } from '../core/tool-run'
 import { TOOLS } from '../core/tools'
+import type { ShellSyntax } from '../core/types'
 import { ensureDir, sweep } from './cache-dir'
-import { noJavaHint, toolEnv } from './tool-env'
+import { noJavaHint, toolEnv, type ToolEnv } from './tool-env'
 
 /** The tool is stopped when it takes longer than this. */
 const TIMEOUT_MS = 5 * 60 * 1000
@@ -19,7 +20,8 @@ const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000
 
 /**
  * How asking about a build ended. `tasks`, which only Gradle gives, survives a later failure. `fingerprint` is what the
- * answer is about: Gradle's build files as they were, or the plugins Maven had not downloaded.
+ * answer is about: Gradle's build files as they were, or the plugins Maven had not downloaded. `error` is never saved:
+ * its cause may be gone when Orca, or a new version of the plugin, starts.
  */
 export type TaskList = { fingerprint: string; listedAt: number; tasks: ModuleTasks | null; error: string | null }
 
@@ -41,7 +43,9 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
   const load = (buildId: string): TaskList | null => {
     try {
       const { version, build, ...list } = JSON.parse(readFileSync(fileOf(buildId), 'utf8')) as Saved
-      return version === 1 && build === buildId ? list : null
+      // Before 0.2.2 errors were saved too. Without tasks, nothing is left of such an answer.
+      if (version !== 1 || build !== buildId || (list.error && !list.tasks)) return null
+      return { ...list, error: null }
     } catch {
       // Never asked, or unreadable: the person can ask again.
       return null
@@ -63,22 +67,29 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
     renameSync(`${file}.tmp`, file)
   }
 
-  const ask = async (build: BuildDef, command: string): Promise<void> => {
+  /** What the person's shells answered. Asking takes seconds, and what their files start can stay: once is enough. */
+  const envs = new Map<ShellSyntax, Promise<ToolEnv>>()
+  const envOf = (shell: ShellSyntax): Promise<ToolEnv> => {
+    const env = envs.get(shell) ?? toolEnv(shell, (message) => orca.log(message))
+    envs.set(shell, env)
+    return env
+  }
+
+  const ask = async (build: BuildDef, command: string, shell: ShellSyntax): Promise<void> => {
     const { label } = TOOLS[build.tool]
     const stamp = build.tool === 'gradle' ? fingerprint(build.watchFiles) : build.missing.join(' ')
-    orca.log(`asking ${label} for the tasks of ${build.dir}: ${command}`)
-    const env = await toolEnv().catch((error) => {
-      orca.log(`reading the variables of Windows failed: ${String(error)}`)
-      return process.env
-    })
-    const result = await runTool(label, command, build.dir, env, TIMEOUT_MS)
+    const { variables, from } = await envOf(shell)
+    orca.log(`asking ${label} for the tasks of ${build.dir}, with the variables of ${from}: ${command}`)
+    const result = await runTool(label, command, build.dir, variables, TIMEOUT_MS)
     const tasks = result.ok && build.tool === 'gradle' ? parseTasksOutput(result.stdout) : null
-    const failure = /JAVA_HOME/.test(result.message) ? `${result.message}\n\n${noJavaHint()}` : result.message
+    const failure = /JAVA_HOME/.test(result.message) ? `${result.message}\n\n${noJavaHint(from)}` : result.message
     const error = !result.ok ? failure : tasks && Object.keys(tasks).length === 0 ? 'Gradle listed no tasks.' : null
     orca.log(`${label} ${error ? `did not list the tasks of ${build.name}: ${error}` : `listed the tasks of ${build.name}`}`)
     if (!error) return save(build.id, { fingerprint: stamp, listedAt: Date.now(), tasks, error })
+    // The variables may be the cause: the next try reads them anew.
+    envs.clear()
     const previous = get(build.id)
-    save(build.id, { fingerprint: previous?.fingerprint ?? stamp, listedAt: previous?.listedAt ?? Date.now(), tasks: previous?.tasks ?? null, error })
+    lists.set(build.id, { fingerprint: previous?.fingerprint ?? stamp, listedAt: previous?.listedAt ?? Date.now(), tasks: previous?.tasks ?? null, error })
   }
 
   return {
@@ -86,12 +97,12 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
     /** The list when it is in memory already: the builds the panel showed. */
     peek: (buildId: string): TaskList | null => lists.get(buildId) ?? null,
     isListing: (buildId: string): boolean => listing.has(buildId),
-    /** Runs `command` in the build's folder in the background; `changed` is called when it is done. */
-    request: (build: BuildDef, command: string): void => {
+    /** Runs `command` in the build's folder in the background, with the variables of that shell; `changed` is called when it is done. */
+    request: (build: BuildDef, command: string, shell: ShellSyntax): void => {
       const { id } = build
       if (listing.has(id)) return
       listing.add(id)
-      void ask(build, command)
+      void ask(build, command, shell)
         // Only saving can fail here; memory has the list.
         .catch((error) => orca.log(`saving a task list failed: ${String(error)}`))
         .finally(() => {

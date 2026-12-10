@@ -195,12 +195,12 @@ test('Maven builds: modules by their name, and the plugins that are missing', ()
   assert.match(build({ tasks: 'files', missing }), /some goals missing<[\s\S]*The goals of exec-maven-plugin are not listed[\s\S]*has not downloaded it yet[\s\S]*data-action="tasks-refresh" data-build="maven:\/repo"[^>]*>List all goals</)
   assert.match(build({ tasks: 'files', missing: [...missing, '<x>'] }), /title="exec-maven-plugin\n&lt;x&gt;">2 plugins</)
   assert.match(build({ tasks: 'loading', missing }), /Maven is downloading/)
-  assert.match(build({ tasks: 'error', missing, error: 'no <net>' }), /title="Have Maven download the missing plugins again"[\s\S]*did not bring every plugin[\s\S]*<pre>no &lt;net&gt;</)
+  assert.match(build({ tasks: 'error', missing, error: 'no <net>' }), /title="Have Maven download the missing plugins again"[\s\S]*did not bring every plugin[\s\S]*>Try again<[\s\S]*<pre>no &lt;net&gt;</)
 })
 
 test('Gradle builds: status and errors', () => {
   const failed = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'error' as const, error: 'Gradle failed <exit 1>' }] }
-  assert.match(renderBody(state({ scan: failed })), /Gradle could not list the tasks[\s\S]*Gradle failed &lt;exit 1&gt;/)
+  assert.match(renderBody(state({ scan: failed })), /Gradle could not list the tasks[\s\S]*data-action="tasks-refresh" data-build="gradle:\/repo\/shop"[^>]*>Try again<[\s\S]*Gradle failed &lt;exit 1&gt;/)
   const fresh = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'files' as const, listedAt: null }] }
   assert.match(renderBody(state({ scan: fresh })), /data-action="tasks-refresh" data-build="gradle:\/repo\/shop"[^>]*>List all tasks</)
   const stale = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], stale: true }] }

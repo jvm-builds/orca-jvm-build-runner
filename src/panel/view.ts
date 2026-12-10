@@ -108,7 +108,7 @@ const LIST_TEXTS: Record<Tool, ListTexts> = {
 const buildStatus = (build: BuildInfo): string => {
   if (build.tasks === 'listed') return build.stale ? '<div class="c-build_status">The build files changed: tasks may be out of date. Click ↻ to ask Gradle again.</div>' : ''
   const text = LIST_TEXTS[build.tool][build.tasks].text(build)
-  if (build.tasks === 'error') return `<div class="c-build_status is-danger">${text}<pre>${esc(build.error ?? '')}</pre></div>`
+  if (build.tasks === 'error') return `<div class="c-build_status is-danger">${text} ${listAllButton(build.tool, build.id, 'Try again')}<pre>${esc(build.error ?? '')}</pre></div>`
   return `<div class="c-build_status">${text}${build.tasks === 'files' ? ` ${listAllButton(build.tool, build.id)}` : ''}</div>`
 }
 

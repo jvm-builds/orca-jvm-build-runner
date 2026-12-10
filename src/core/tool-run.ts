@@ -1,6 +1,6 @@
 // The Node side of the build tools: runs one in the background, and tells when build files changed. Kept apart
 // from the finders, which stay pure and testable.
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { statSync } from 'node:fs'
 
 export const isWindows = (): boolean => process.platform === 'win32'
@@ -33,6 +33,13 @@ export type ToolRun = { ok: boolean; stdout: string; message: string }
 
 const tail = (text: string, lines: number): string => text.trimEnd().split(/\r?\n/).slice(-lines).join('\n')
 
+/** Ends a process that still runs; on Windows with all it started, which would go on otherwise. */
+export const stop = (child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void => {
+  if (!isWindows()) child.kill(signal)
+  // Once it ended, its id may be that of another process.
+  else if (child.pid && child.exitCode === null) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+}
+
 /**
  * Runs `command` through the shell in `cwd`, with these variables, and collects its output. Stops it (and its child
  * processes) after `timeoutMs`. Never rejects: a failure is `ok: false` with a message.
@@ -42,7 +49,7 @@ export const runTool = (label: string, command: string, cwd: string, env: Record
     let stdout = ''
     let stderr = ''
     let timedOut = false
-    let child: ReturnType<typeof spawn>
+    let child: ChildProcess
     try {
       child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...env, TERM: 'dumb' } })
     } catch (error) {
@@ -51,8 +58,7 @@ export const runTool = (label: string, command: string, cwd: string, env: Record
     }
     const timer = setTimeout(() => {
       timedOut = true
-      if (isWindows() && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-      else child.kill('SIGTERM')
+      stop(child, 'SIGTERM')
     }, timeoutMs)
     child.stdout?.on('data', (chunk) => (stdout += String(chunk)))
     child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
