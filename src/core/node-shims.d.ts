@@ -7,9 +7,18 @@ declare module 'node:fs' {
   export function statSync(path: string): { mtimeMs: number; size: number; isDirectory(): boolean }
   export function mkdirSync(path: string, options: { recursive: true; mode?: number }): void
   export function rmSync(path: string, options: { force: true; recursive?: true }): void
-  export function writeFileSync(path: string, text: string): void
+  export function writeFileSync(path: string, data: string | Uint8Array, options?: { mode: number }): void
   export function renameSync(from: string, to: string): void
   export function utimesSync(path: string, accessed: Date, modified: Date): void
+  export function openSync(path: string, flags: 'r'): number
+  export function fstatSync(file: number): { size: number }
+  export function readSync(file: number, buffer: Uint8Array, offset: number, length: number, position: number): number
+  export function closeSync(file: number): void
+}
+
+declare module 'node:zlib' {
+  export function inflateRawSync(data: Uint8Array, options?: { maxOutputLength?: number }): Uint8Array
+  export function deflateRawSync(data: Uint8Array): Uint8Array
 }
 
 declare module 'node:fs/promises' {

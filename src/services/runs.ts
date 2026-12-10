@@ -17,8 +17,10 @@ const NEW_TERMINAL_MS = 5000
 /** A workspace whose terminals cannot be listed for this long is gone; a single failure means nothing. */
 const WORKSPACE_GONE_MS = 60_000
 
-/** A run without an id cannot be followed: it is left out. */
-const parseRuns = (raw: unknown): RunEntry[] => (Array.isArray(raw) ? (raw as RunEntry[]).filter((run) => isRunId(run?.id)) : [])
+/** Whether what storage holds is a run: an id to follow it by, and the build to start it in again. */
+export const isRun = (raw: unknown): raw is RunEntry => isRunId((raw as RunEntry | null)?.id) && typeof (raw as RunEntry).target?.buildId === 'string'
+
+const parseRuns = (raw: unknown): RunEntry[] => (Array.isArray(raw) ? raw.filter(isRun) : [])
 
 export type RunEvents = {
   /** Runs that just ended, already saved. */

@@ -1,59 +1,83 @@
-// What a worktree holds: its Gradle builds. The focused one goes to the panel with every task; the others
+// What a worktree holds: its Gradle and Maven builds. The focused one goes to the panel with every task; the others
 // only say which tasks they have.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { buildInfo, buildNodes, lineCommand, taskWords, type BuildDef, type MavenBuild } from '../core/build'
+import { programLabel, programOf, type Program } from '../core/build-command'
 import { savedId, shortLine } from '../core/command-line'
-import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, lineCommand, type GradleBuildDef } from '../core/gradle'
-import { fingerprint, isDirectory } from '../core/gradle-runner'
+import { findGradleBuilds } from '../core/gradle'
+import { findMavenBuilds } from '../core/maven'
 import { scanFs } from '../core/node-fs'
-import { gradleLabel, gradleProgram, type GradleProgram } from '../core/gradle-command'
 import type { SectionNode, SectionNodes } from '../core/sections'
-import type { GradleBuildInfo, SavedCommand, ScanResult, ScriptProject } from '../core/types'
-import type { TaskLists } from './gradle-tasks'
+import { fingerprint, isDirectory } from '../core/tool-run'
+import type { BuildInfo, SavedCommand, ScanResult, ScriptProject } from '../core/types'
+import { createMavenRepositories } from './maven-repository'
 import { readSettings, type Settings } from './settings'
+import type { TaskList, TaskLists } from './task-lists'
 import type { Workspaces } from './workspace'
 
-/** The saved commands of a build, by its folder. */
-export type CommandsOf = (buildDir: string) => readonly SavedCommand[]
+/** The saved commands of a build, by its id. */
+export type CommandsOf = (buildId: string) => readonly SavedCommand[]
 
 /** How long what was found in a worktree answers for it; the focused one is looked at again on each scan. */
 const KEPT_MS = 5 * 60 * 1000
 
-export const programFor = (wrapperDir: string | null, settings: Settings): GradleProgram =>
-  gradleProgram(wrapperDir, settings.distribution, settings.localGradle, settings.localGradle !== '' && isDirectory(settings.localGradle))
+export const programFor = ({ tool, wrapperDir }: Pick<BuildDef, 'tool' | 'wrapperDir'>, settings: Settings): Program => {
+  const { distribution, local } = settings[tool]
+  return programOf(tool, wrapperDir, distribution, local, local !== '' && isDirectory(local))
+}
+
+/** The build at the workspace's root first, then by folder. */
+const byPlace = (a: BuildDef, b: BuildDef): number =>
+  Number(b.relPath === '.') - Number(a.relPath === '.') || a.relPath.localeCompare(b.relPath) || a.tool.localeCompare(b.tool)
 
 export type Scanner = ReturnType<typeof createScanner>
 
-type Found = { at: number; builds: GradleBuildDef[] }
+type Found = { at: number; builds: BuildDef[] }
 
 export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists: TaskLists, savedCommands: () => Promise<CommandsOf>) => {
   /** Builds seen so far, by id, so runs and refreshes find their folder and wrapper. */
-  const builds = new Map<string, GradleBuildDef>()
+  const builds = new Map<string, BuildDef>()
   const found = new Map<string, Found>()
+  const repositoryFor = createMavenRepositories()
 
   /** Reads the disk. */
   const look = (root: string, settings: Settings): Found => {
-    const result: Found = { at: Date.now(), builds: findGradleBuilds(scanFs(), root, settings.depth) }
-    for (const build of result.builds) builds.set(build.dir, build)
+    const fs = scanFs()
+    const defs = [...findGradleBuilds(fs, root, settings.depth), ...findMavenBuilds(fs, repositoryFor(settings.maven.args), root, settings.depth)]
+    const result: Found = { at: Date.now(), builds: defs.sort(byPlace) }
+    for (const build of defs) builds.set(build.id, build)
     found.set(root, result)
     return result
   }
 
-  const listGradle = async (defs: readonly GradleBuildDef[], settings: Settings): Promise<{ projects: ScriptProject[]; builds: GradleBuildInfo[] }> => {
-    const projects: ScriptProject[] = []
-    const infos: GradleBuildInfo[] = []
+  /** Why plugins are still missing after Maven was asked for them. */
+  const mavenError = ({ missing }: MavenBuild, list: TaskList | null, settings: Settings): string | null => {
+    if (!list || missing.length === 0) return null
+    if (list.error || list.fingerprint !== missing.join(' ')) return list.error
+    return `Maven ended well, but they are not in ${repositoryFor(settings.maven.args).folder}. If it keeps them elsewhere, add -Dmaven.repo.local=<folder> to the setting "Maven: Extra arguments".`
+  }
+
+  /** Gradle's list is as good as the build files it was made from; Maven's goals are always those of its files. */
+  const stateOf = (build: BuildDef, list: TaskList | null, settings: Settings): Pick<BuildInfo, 'tasks' | 'stale' | 'error' | 'listedAt'> => {
+    const whole = build.tool === 'gradle' ? Boolean(list?.tasks) : build.missing.length === 0
+    const error = build.tool === 'gradle' ? (list?.error ?? null) : mavenError(build, list, settings)
+    return {
+      tasks: lists.isListing(build.id) ? 'loading' : error ? 'error' : whole ? 'listed' : 'files',
+      stale: build.tool === 'gradle' && whole && list?.fingerprint !== fingerprint(build.watchFiles),
+      error,
+      listedAt: list?.tasks ? list.listedAt : null
+    }
+  }
+
+  const listTasks = async (defs: readonly BuildDef[], settings: Settings): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
     const commandsOf = await savedCommands()
+    const projects: ScriptProject[] = []
+    const infos: BuildInfo[] = []
     for (const build of defs) {
-      const list = lists.get(build.dir)
-      const listed = Boolean(list?.tasks)
-      projects.push(...buildNodes(build, list?.tasks ?? build.fileTasks, gradleLabel(programFor(build.wrapperDir, settings)), commandsOf(build.dir), listed))
-      infos.push(
-        buildInfo(build, {
-          tasks: lists.isListing(build.dir) ? 'loading' : list?.error ? 'error' : listed ? 'gradle' : 'files',
-          stale: listed && list?.fingerprint !== fingerprint(build.watchFiles),
-          error: list?.error ?? null,
-          listedAt: list?.tasks ? list.listedAt : null
-        })
-      )
+      const list = lists.get(build.id)
+      const counted = build.tool === 'maven' || Boolean(list?.tasks)
+      projects.push(...buildNodes(build, list?.tasks ?? build.tasks, programLabel(programFor(build, settings)), { saved: commandsOf(build.id), counted, alsoMake: settings.alsoMake }))
+      infos.push(buildInfo(build, stateOf(build, list, settings)))
     }
     return { projects, builds: infos }
   }
@@ -64,18 +88,18 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
   const scan = async (): Promise<ScanResult> => {
     const [settings, { workspace, notice }] = await Promise.all([readSettings(orca), workspaces.place(true)])
     if (!workspace || notice) return { workspace, projects: [], builds: [], notice }
-    return { workspace, ...(await listGradle(look(workspace.path, settings).builds, settings)), notice: null }
+    return { workspace, ...(await listTasks(look(workspace.path, settings).builds, settings)), notice: null }
   }
 
   return {
     /** The build of a node the panel shows. */
-    build: (buildId: string): GradleBuildDef => {
+    build: (buildId: string): BuildDef => {
       const build = builds.get(buildId)
-      if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
+      if (!build) throw new Error('This build is no longer in the workspace. Refresh the panel.')
       return build
     },
-    /** Where the Gradle builds of a worktree are in it, as last looked at. */
-    buildPaths: (root: string): string[] => (found.get(root)?.builds ?? []).map((build) => build.relPath),
+    /** Where the Gradle builds of a worktree are in it, as last looked at: only Gradle keeps logs to read build times from. */
+    gradlePaths: (root: string): string[] => (found.get(root)?.builds ?? []).filter((build) => build.tool === 'gradle').map((build) => build.relPath),
     /** Every project of the focused worktree with every task: see trimForPanel for what the panel gets. */
     scan: async (): Promise<ScanResult> => {
       const next = scan()
@@ -95,21 +119,20 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
       const { builds: defs } = known && Date.now() - known.at < KEPT_MS ? known : look(root, settings)
       const nodes = new Map<string, SectionNode>()
       // A module's tasks go by its name: the build only needs saying when another one has such a module too.
-      const modulesOf = (build: GradleBuildDef): string[] => build.modules.map((module) => `:${module.path}`)
-      const isShared = (name: string): boolean => defs.filter((build) => modulesOf(build).includes(name)).length > 1
+      const isShared = (name: string): boolean => defs.filter((build) => build.modules.some((module) => module.name === name)).length > 1
       for (const build of defs) {
-        const launcher = gradleLabel(programFor(build.wrapperDir, settings))
+        const launcher = programLabel(programFor(build, settings))
         // The module names are enough: no tasks.
-        const modules = Object.fromEntries(Object.keys(lists.peek(build.dir)?.tasks ?? build.fileTasks).map((path) => [path, []]))
-        const scriptOf = (prefix: string, script: string): ReturnType<SectionNode['scriptOf']> => {
+        const modules = Object.fromEntries(Object.keys(lists.peek(build.id)?.tasks ?? build.tasks).map((path) => [path, []]))
+        const scriptOf = (module: string, script: string): ReturnType<SectionNode['scriptOf']> => {
           const id = savedId(script)
-          if (!id) return { command: `${launcher} ${gradleArgs(prefix, script)}` }
-          const saved = commandsOf(build.dir).find((one) => one.id === id)
-          return saved ? { command: lineCommand(launcher, saved.line), title: saved.name, place: shortLine(saved.line) } : null
+          if (!id) return { command: `${launcher} ${taskWords(build, module, script, settings.alsoMake).join(' ')}` }
+          const saved = commandsOf(build.id).find((one) => one.id === id)
+          return saved ? { command: lineCommand(launcher, saved.line), title: saved.name, place: shortLine(saved.line, build.tool) } : null
         }
-        for (const { name, path, tool, gradle } of buildNodes(build, modules, launcher)) {
-          const place = gradle.taskPrefix ? (isShared(name) ? build.name : '') : defs.length > 1 ? build.name : ''
-          nodes.set(path, { name, tool, gradle, place, scriptOf: (script) => scriptOf(gradle.taskPrefix, script) })
+        for (const { name, path, tool, target } of buildNodes(build, modules, launcher)) {
+          const place = target.module ? (isShared(name) ? build.name : '') : defs.length > 1 ? build.name : ''
+          nodes.set(path, { name, tool, target, place, scriptOf: (script) => scriptOf(target.module, script) })
         }
       }
       return nodes

@@ -7,12 +7,12 @@ const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
   builds: [],
-  projects: [{ name: ':web', path: WEB, relPath: 'web', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:' }, scripts: [{ name: 'dev', command: 'gradlew :web:dev' }] }]
+  projects: [{ name: ':web', path: WEB, relPath: 'web', tool: 'gradle', target: { buildId: 'gradle:/repo', module: 'web' }, scripts: [{ name: 'dev', command: 'gradlew :web:dev' }] }]
 }
 const EMPTY: RunnerState = { runs: [], pins: [], sections: [] }
 const RUNNING: RunnerState = {
   ...EMPTY,
-  runs: [{ id: 'run00001', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:', wrapperDir: '/repo' }, key: `${WEB}::dev`, projectPath: WEB, projectName: ':web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
+  runs: [{ id: 'run00001', tool: 'gradle', target: { buildId: 'gradle:/repo', module: 'web' }, key: `${WEB}::dev`, projectPath: WEB, projectName: ':web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
 }
 
 /** A fake worker bridge that records requests. */
@@ -42,13 +42,13 @@ test('row click runs an idle task and focuses a running one', async () => {
   const store = createStore(request, () => {})
   await store.refresh()
   await store.activate(`${WEB}::dev`, WEB, 'dev')
-  assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: WEB, projectName: ':web', tool: 'gradle', script: 'dev', gradle: { buildId: '/repo', taskPrefix: ':web:' } }])
+  assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: WEB, projectName: ':web', tool: 'gradle', script: 'dev', target: { buildId: 'gradle:/repo', module: 'web' } }])
   await store.activate(`${WEB}::dev`, WEB, 'dev')
   assert.deepEqual(calls.at(-1), ['script.focus', { key: `${WEB}::dev` }])
 })
 
 test('a section row runs in the worktree it is listed under', async () => {
-  const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', tool: 'gradle' as const, gradle: { buildId: '/fix', taskPrefix: ':app:' }, script: 'deploy' }
+  const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', tool: 'gradle' as const, target: { buildId: 'gradle:/fix', module: 'app' }, script: 'deploy' }
   const shown = { ...row, command: 'gradlew :app:deploy', place: '', count: 2, pinned: true }
   const listed: RunnerState = { ...EMPTY, sections: [{ name: 'fix', path: '/fix', hint: '', current: false, rows: [shown] }] }
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': listed, 'script.run': listed })
@@ -121,7 +121,7 @@ test('toggles collapsed projects', () => {
   assert.deepEqual(store.get().collapsed, [])
 })
 
-test('scans ask for open Gradle modules and the search; only a refresh scans again', async () => {
+test('scans ask for open modules and the search; only a refresh scans again', async () => {
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY })
   const store = createStore(request, () => {})
   await store.refresh()

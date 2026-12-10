@@ -59,15 +59,17 @@ const editor = createEditor(
 const editorBox = createEditorBox(editor)
 const store = createStore(request, paint)
 
-/** Opens the editor on a new command, or on the saved one with this id. */
+/** Opens the editor on a new command of a node, or on the saved one with this id. */
 const openEditor = (el: HTMLElement): void => {
-  const { project: node = '', build: buildId = '', module = null, id } = el.dataset
-  const owner = id && store.get().scan?.projects.find((project) => project.scripts.some((script) => script.saved?.id === id))
-  const saved = owner && owner.scripts.find((script) => script.saved?.id === id)?.saved
+  const { project: node, id } = el.dataset
+  const projects = store.get().scan?.projects ?? []
+  const owner = id ? projects.find((project) => project.scripts.some((script) => script.saved?.id === id)) : projects.find((project) => project.path === node)
+  if (!owner) return
+  const { path, tool, target } = owner
+  const saved = id ? owner.scripts.find((script) => script.saved?.id === id)?.saved : undefined
   // The editor has its place in the All tab.
   if (saved && store.get().tab !== 'all') show('all')
-  if (owner && saved) void editor.open({ node: owner.path, buildId: owner.gradle.buildId, module: null, ...saved })
-  else if (!id) void editor.open({ node, buildId, module, name: '', line: '' })
+  void editor.open({ node: path, buildId: target.buildId, tool, module: target.module || null, ...(saved ?? { name: '', line: '' }) })
   editorBox.start()
 }
 
@@ -103,7 +105,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   'editor-close': () => editor.close(),
   'command-edit': openEditor,
   'command-remove': (el) => store.removeCommand(el.dataset.id ?? ''),
-  'gradle-refresh': (el) => store.refreshGradle(el.dataset.build ?? '')
+  'tasks-refresh': (el) => store.refreshTasks(el.dataset.build ?? '')
 }
 
 const dispatch = (target: EventTarget | null): void => {
@@ -120,7 +122,7 @@ document.addEventListener('keydown', (event) => {
     dispatch(el)
   }
 })
-// The worker searches Gradle module tasks (the panel does not hold them all).
+// The worker searches the modules' tasks (the panel does not hold them all).
 let typing: ReturnType<typeof setTimeout> | undefined
 const refilterSoon = (delay: number): void => {
   clearTimeout(typing)
@@ -162,8 +164,8 @@ void orca.plugin.request('panel.tab').then(
   ({ tab }) => tab && show(tab),
   () => undefined
 )
-// Gradle finished (or failed) listing a build's tasks: show them.
-orca.plugin.on('gradle.changed', () => {
+// A build tool finished (or failed) listing a build's tasks: show them.
+orca.plugin.on('tasks.changed', () => {
   refreshSoon()
   void editor.refresh()
 })

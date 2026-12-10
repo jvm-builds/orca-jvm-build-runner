@@ -1,9 +1,9 @@
 // Search and trimming shared by the worker and the panel.
-// Orca refuses panel <-> worker answers over 1 MiB, and a big Gradle build has thousands of tasks:
-// the worker only sends the Gradle module tasks the panel can show (see trimForPanel).
+// Orca refuses panel <-> worker answers over 1 MiB, and a big build has thousands of tasks:
+// the worker only sends the module tasks the panel can show (see trimForPanel).
 import type { ScriptProject } from './types'
 
-/** Most Gradle module task rows one scan answer carries: well under the 1 MiB limit. */
+/** Most module task rows one scan answer carries: well under the 1 MiB limit. */
 export const MAX_MODULE_ROWS = 3000
 
 const matches = (needle: string, ...values: string[]): boolean => values.some((v) => v.toLowerCase().includes(needle))
@@ -22,10 +22,10 @@ export const filterProjects = (projects: readonly ScriptProject[], query: string
     .filter((project) => project.scripts.length > 0)
 }
 
-const isModule = (project: ScriptProject): boolean => project.gradle.taskPrefix !== ''
+const isModule = (project: ScriptProject): boolean => project.target.module !== ''
 
 export type ViewRequest = {
-  /** Gradle module nodes shown open in the panel: they get every task. */
+  /** Modules shown open in the panel: they get every task. */
   open?: string[]
   /** The search box: every module gets its matching tasks. */
   query?: string

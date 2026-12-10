@@ -2,11 +2,11 @@
   "manifestVersion": 2,
   "id": "jvm-build-runner",
   "name": "JVM Build Runner",
-  "version": "0.1.0",
-  "description": "For Gradle and Java projects: find and run the Gradle tasks of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
+  "version": "0.2.0",
+  "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
-    "alt": "JVM Build Runner for Orca, for Gradle and Java projects: the sidebar panel with the builds, modules and tasks of a project"
+    "alt": "JVM Build Runner for Orca, for Gradle, Maven and Java projects: the sidebar panel with the builds, modules and tasks of a project"
   },
   "screenshots": [
     {
@@ -76,7 +76,7 @@
       {
         "key": "gradleArgs",
         "title": "Gradle: Extra arguments",
-        "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev.",
+        "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev. Only values with spaces need quotes.",
         "type": "string",
         "default": ""
       },
@@ -95,6 +95,42 @@
         "default": 7,
         "minimum": 2,
         "maximum": 14
+      },
+      {
+        "key": "mavenDistribution",
+        "title": "Maven: Distribution",
+        "description": "Run Maven with the build's wrapper (mvnw), or with a local installation. Builds without a wrapper always use the local installation.",
+        "type": "string",
+        "default": "wrapper",
+        "enum": [
+          "wrapper",
+          "local"
+        ],
+        "enumLabels": [
+          "Wrapper (mvnw)",
+          "Local installation"
+        ]
+      },
+      {
+        "key": "mavenLocalPath",
+        "title": "Maven: Local installation",
+        "description": "Maven home folder, or an executable: mvn, or mvnd, the Maven Daemon. Empty: mvn from the PATH.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "mavenArgs",
+        "title": "Maven: Extra arguments",
+        "description": "Added to every Maven run, e.g. -T1C or -Pdev. Only values with spaces need quotes.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "mavenAlsoMake",
+        "title": "Maven: Build needed modules",
+        "description": "Phases run on one module also run on the modules it needs (-am). Off: on that module alone, with the others as last installed in the local repository.",
+        "type": "boolean",
+        "default": true
       },
       {
         "key": "shellSyntax",
@@ -148,7 +184,7 @@
       {
         "key": "scanDepth",
         "title": "General: Folder scan depth",
-        "description": "How many folder levels below the workspace root are searched for Gradle builds (0 = root only).",
+        "description": "How many folder levels below the workspace root are searched for builds (0 = root only).",
         "type": "integer",
         "default": 2,
         "minimum": 0,

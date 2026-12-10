@@ -5,9 +5,9 @@ import type { ScriptProject } from './types'
 const task = (name: string, group = 'build') => ({ name, command: `gradlew ${name}`, group })
 const module = (name: string, names: string[]): ScriptProject => ({
   name: `:${name}`, path: `gradle:/b|:${name}`, relPath: name, tool: 'gradle',
-  scripts: names.map((n) => task(n)), gradle: { buildId: '/b', taskPrefix: `:${name}:` }
+  scripts: names.map((n) => task(n)), target: { buildId: 'gradle:/b', module: name }
 })
-const wide: ScriptProject = { name: 'b', path: 'gradle:/b', relPath: '.', tool: 'gradle', scripts: [task('build'), task('deploy')], gradle: { buildId: '/b', taskPrefix: '' } }
+const wide: ScriptProject = { name: 'b', path: 'gradle:/b', relPath: '.', tool: 'gradle', scripts: [task('build'), task('deploy')], target: { buildId: 'gradle:/b', module: '' } }
 const PROJECTS = [wide, module('orders', ['build', 'deploy', 'test']), module('lib', ['build', 'test'])]
 
 test('collapsed modules send only their count', () => {

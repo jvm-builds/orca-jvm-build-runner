@@ -2,65 +2,73 @@
 import type { Completion } from './complete'
 
 /** The build tool that runs a project's tasks. */
-export type Tool = 'gradle'
+export type Tool = 'gradle' | 'maven'
 
 /** How the terminal command is written: POSIX shells (bash, zsh, Git Bash) or PowerShell. */
 export type ShellSyntax = 'posix' | 'powershell'
 
-/** A Gradle command the person named: tasks and options, in steps separated by "&&" (core/command-line.ts). */
+/** A command the person named: tasks and options, in steps separated by "&&" (core/command-line.ts). */
 export type SavedCommand = { id: string; name: string; line: string }
 
 export type ScriptInfo = {
   name: string
   /** The command line it stands for, as rows show it. */
   command: string
-  /** Gradle task group ("build", "verification"...), shown as the row's grey text. */
+  /** The task's group ("build", "verification"...), shown as the row's grey text. */
   group?: string
-  /** Gradle task description, shown in the tooltip. */
+  /** What the task does, shown in the tooltip. */
   description?: string
-  /** For a build-wide Gradle row: how many modules have this task. */
+  /** For a build-wide row: how many modules have this task. */
   modules?: number
+  /** The only one that has it. */
+  module?: string
   /** The command this row runs; its `name` is then only an id (savedScript). */
   saved?: SavedCommand
 }
 
-/** Where and how a row runs: from the build root, with tasks prefixed for its module. */
-export type GradleTarget = {
-  /** Id of the build: the folder holding settings.gradle(.kts) or the lone build file. */
+/** Where a row runs. */
+export type BuildTarget = {
+  /** Id of the build: "gradle:<its folder>" or "maven:<its folder>". */
   buildId: string
-  /** '' for build-wide rows (run in every module that has the task), ':app:' for module :app. */
-  taskPrefix: string
+  /** '' for build-wide rows (run in every module that has the task), else the module: 'libs:core' with Gradle, 'libs/core' with Maven. */
+  module: string
 }
 
-/** One node of a Gradle build, the whole build or a module, and its tasks. */
+/** One node of a build, the whole build or a module, and its tasks. */
 export type ScriptProject = {
   name: string
-  /** A unique id: "gradle:<build>" or "gradle:<build>|:<module>". */
+  /** A unique id: "<build>" or "<build>|:<module>". */
   path: string
   /** Path relative to the workspace root; '.' for the root itself. */
   relPath: string
   tool: Tool
   scripts: ScriptInfo[]
-  gradle: GradleTarget
+  target: BuildTarget
   /** Modules: how many tasks the module has; `scripts` may carry only some (see core/filter.ts). */
   taskCount?: number
 }
 
-/** Where a Gradle build's task list comes from; 'files' until the person asks Gradle for the first time. */
-export type GradleTaskSource = 'files' | 'loading' | 'gradle' | 'error'
+/**
+ * What a build's task list is: 'listed' when it is whole. Gradle's is made of the usual tasks ('files') until the
+ * person asks Gradle for the first time; Maven's is whole once Maven has downloaded the plugins.
+ */
+export type TaskSource = 'files' | 'loading' | 'listed' | 'error'
 
-/** One Gradle build of the workspace; its nodes are the ScriptProjects whose gradle.buildId is `id`. */
-export type GradleBuildInfo = {
+/** One build of the workspace; its nodes are the ScriptProjects whose target.buildId is `id`. */
+export type BuildInfo = {
   id: string
+  tool: Tool
   name: string
   relPath: string
-  /** The folder holding the gradlew that runs it, or null when there is none (the local installation is used). */
+  /** The folder holding the gradlew or mvnw that runs it, or null when there is none (the local installation is used). */
   wrapperDir: string | null
   moduleCount: number
-  tasks: GradleTaskSource
+  tasks: TaskSource
+  /** Maven's plugins whose goals are not known yet. */
+  missing: string[]
   /** The build files changed since Gradle last listed the tasks. */
   stale: boolean
-  /** Why the last task listing failed: message and the end of Gradle's output. */
+  /** Why the last task listing failed: message and the end of the output. */
   error: string | null
   /** When Gradle last listed the tasks (ms), or null. */
   listedAt: number | null
@@ -72,10 +80,10 @@ export type ScanResult = {
   workspace: WorkspaceInfo | null
   /** Every node of every build: the build-wide one first, then its modules. */
   projects: ScriptProject[]
-  builds: GradleBuildInfo[]
+  builds: BuildInfo[]
   /** Why there is nothing to show (no workspace, remote host...), or null. */
   notice: string | null
-  /** Some Gradle module tasks were left out to keep the answer small (a very broad search). */
+  /** Some module tasks were left out to keep the answer small (a very broad search). */
   truncated?: boolean
 }
 
@@ -88,8 +96,7 @@ export type RunEntry = ScriptRef & {
   terminalId: string
   workspaceId: string
   tool: Tool
-  /** What a restart needs to build the command again with the settings of that moment. */
-  gradle: GradleTarget & { wrapperDir: string | null }
+  target: BuildTarget
   /** The name of a saved command. */
   title?: string
   /** What a saved command, or one typed to run once, runs: `script` and the module say it for all others. */
@@ -122,8 +129,8 @@ export type RunnerState = { runs: RunEntry[]; pins: string[]; sections: Worktree
 /** What the command editor shows while the person types. */
 export type CommandHelp = Completion & {
   notes: string[]
-  /** Where the tasks come from: Gradle's list of this build, its list in another worktree, or the build files. */
-  source: 'gradle' | 'other' | 'files'
+  /** Where the tasks come from: the whole list of this build, Gradle's list of it in another worktree, or only what the build files say. */
+  source: 'listed' | 'other' | 'files'
 }
 
 export type RunInput = {
@@ -132,5 +139,5 @@ export type RunInput = {
   projectName: string
   tool: Tool
   script: string
-  gradle: GradleTarget
+  target: BuildTarget
 }

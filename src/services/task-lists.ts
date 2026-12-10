@@ -1,19 +1,25 @@
-// Gradle's own list of every task of a build. Asking runs the build's code (its gradlew, its scripts),
-// so it only happens when the person asks; the answer is kept in one file per build.
+// What only running a build tool tells. Gradle lists every task of a build; the answer is kept in one file per build.
+// Maven has no such list: it downloads the plugins that are missing, whose goals are then in their files. Either way
+// the build's own code runs (its wrapper, its scripts), so this only happens when the person asks.
 import { createHash } from 'node:crypto'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { parseTasksOutput, type GradleBuildDef, type ModuleTasks } from '../core/gradle'
-import { fingerprint, runGradle } from '../core/gradle-runner'
+import type { BuildDef, ModuleTasks } from '../core/build'
+import { parseTasksOutput } from '../core/gradle'
+import { fingerprint, runTool } from '../core/tool-run'
+import { TOOLS } from '../core/tools'
 import { ensureDir, sweep } from './cache-dir'
 
-/** Gradle is stopped when listing tasks takes longer than this. */
+/** The tool is stopped when it takes longer than this. */
 const TIMEOUT_MS = 5 * 60 * 1000
 
 /** Lists of builds (often worktrees) nobody asked about for this long are deleted. */
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000
 
-/** What Gradle last listed for a build. `tasks` survives a later failed refresh. */
+/**
+ * How asking about a build ended. `tasks`, which only Gradle gives, survives a later failure. `fingerprint` is what the
+ * answer is about: Gradle's build files as they were, or the plugins Maven had not downloaded.
+ */
 export type TaskList = { fingerprint: string; listedAt: number; tasks: ModuleTasks | null; error: string | null }
 
 /** The file's content. `build` is checked when reading: the file name is only a hash of it. */
@@ -22,7 +28,7 @@ type Saved = TaskList & { version: 1; build: string }
 export type TaskLists = ReturnType<typeof createTaskLists>
 
 export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (buildId: string) => void) => {
-  const dir = `${cache}/gradle`
+  const dir = `${cache}/tasks`
   sweep(dir, MAX_AGE_MS)
 
   /** Read from disk once: a big build's list is close to a megabyte. */
@@ -36,7 +42,7 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
       const { version, build, ...list } = JSON.parse(readFileSync(fileOf(buildId), 'utf8')) as Saved
       return version === 1 && build === buildId ? list : null
     } catch {
-      // Never listed, or unreadable: the person can ask again.
+      // Never asked, or unreadable: the person can ask again.
       return null
     }
   }
@@ -56,19 +62,17 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
     renameSync(`${file}.tmp`, file)
   }
 
-  const ask = async (build: GradleBuildDef, command: string): Promise<void> => {
-    const stamp = fingerprint(build.watchFiles)
-    orca.log(`listing Gradle tasks in ${build.dir}: ${command}`)
-    const result = await runGradle(command, build.dir, TIMEOUT_MS)
-    const tasks = result.ok ? parseTasksOutput(result.stdout) : null
-    if (tasks && Object.keys(tasks).length > 0) {
-      orca.log(`listed Gradle tasks of ${build.name}`)
-      return save(build.dir, { fingerprint: stamp, listedAt: Date.now(), tasks, error: null })
-    }
-    const error = result.ok ? 'Gradle listed no tasks.' : result.message
-    orca.log(`listing Gradle tasks of ${build.name} failed: ${error}`)
-    const previous = get(build.dir)
-    save(build.dir, { fingerprint: previous?.fingerprint ?? stamp, listedAt: previous?.listedAt ?? Date.now(), tasks: previous?.tasks ?? null, error })
+  const ask = async (build: BuildDef, command: string): Promise<void> => {
+    const { label } = TOOLS[build.tool]
+    const stamp = build.tool === 'gradle' ? fingerprint(build.watchFiles) : build.missing.join(' ')
+    orca.log(`asking ${label} for the tasks of ${build.dir}: ${command}`)
+    const result = await runTool(label, command, build.dir, TIMEOUT_MS)
+    const tasks = result.ok && build.tool === 'gradle' ? parseTasksOutput(result.stdout) : null
+    const error = !result.ok ? result.message : tasks && Object.keys(tasks).length === 0 ? 'Gradle listed no tasks.' : null
+    orca.log(`${label} ${error ? `did not list the tasks of ${build.name}: ${error}` : `listed the tasks of ${build.name}`}`)
+    if (!error) return save(build.id, { fingerprint: stamp, listedAt: Date.now(), tasks, error })
+    const previous = get(build.id)
+    save(build.id, { fingerprint: previous?.fingerprint ?? stamp, listedAt: previous?.listedAt ?? Date.now(), tasks: previous?.tasks ?? null, error })
   }
 
   return {
@@ -77,15 +81,16 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
     peek: (buildId: string): TaskList | null => lists.get(buildId) ?? null,
     isListing: (buildId: string): boolean => listing.has(buildId),
     /** Runs `command` in the build's folder in the background; `changed` is called when it is done. */
-    request: (build: GradleBuildDef, command: string): void => {
-      if (listing.has(build.dir)) return
-      listing.add(build.dir)
+    request: (build: BuildDef, command: string): void => {
+      const { id } = build
+      if (listing.has(id)) return
+      listing.add(id)
       void ask(build, command)
         // Only saving can fail here; memory has the list.
-        .catch((error) => orca.log(`saving Gradle tasks failed: ${String(error)}`))
+        .catch((error) => orca.log(`saving a task list failed: ${String(error)}`))
         .finally(() => {
-          listing.delete(build.dir)
-          changed(build.dir)
+          listing.delete(id)
+          changed(id)
         })
     }
   }

@@ -34,7 +34,7 @@ test('formats durations', () => {
 })
 
 const run = (exitCode?: number): RunEntry => ({
-  id: 'a1', key: 'k', projectPath: 'p', projectName: 'shop', script: 'deployToStaging', tool: 'gradle', gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null },
+  id: 'a1', key: 'k', projectPath: 'p', projectName: 'shop', script: 'deployToStaging', tool: 'gradle', target: { buildId: 'gradle:/b', module: '' },
   terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, ...(exitCode === undefined ? {} : { finishedAt: 133_000, exitCode })
 })
 
@@ -42,18 +42,19 @@ test('tells success, failure and stopped apart', () => {
   assert.deepEqual([run(), run(0), run(1), run(130), run(-1073741510)].map(outcomeOf), [null, 'success', 'failure', 'stopped', 'stopped'])
 })
 
-test('names the tasks of a Gradle module by their full path', () => {
-  const gradle = { buildId: '/shop/ShopServer', taskPrefix: ':orders:', wrapperDir: null }
-  assert.deepEqual(finishNotice({ ...run(0), gradle }, 'always'), { title: '✅ :orders:deployToStaging', body: 'Finished in 2m 13s' })
-  assert.equal(finishNotice({ ...run(1), gradle, script: 'clean build -x test' }, 'always')?.title, '❌ :orders:clean :orders:build -x test')
+test('names the tasks of a module the way the tool does', () => {
+  const target = { buildId: 'gradle:/shop/ShopServer', module: 'orders' }
+  assert.deepEqual(finishNotice({ ...run(0), target }, 'always'), { title: '✅ :orders:deployToStaging', body: 'Finished in 2m 13s' })
   // Build-wide: no module to name, so the build stays in the text.
-  assert.deepEqual(finishNotice({ ...run(0), projectName: 'ShopServer', gradle: { ...gradle, taskPrefix: '' } }, 'always'), {
+  assert.deepEqual(finishNotice({ ...run(0), projectName: 'ShopServer', target: { ...target, module: '' } }, 'always'), {
     title: '✅ deployToStaging', body: 'Finished in 2m 13s · ShopServer'
   })
+  const maven = { ...run(1), tool: 'maven' as const, script: 'flyway:migrate', projectName: 'shop-orders', target: { buildId: 'maven:/shop', module: 'apps/orders' } }
+  assert.deepEqual(finishNotice(maven, 'always'), { title: '❌ flyway:migrate @ shop-orders', body: 'Failed (exit code 1) after 2m 13s' })
 })
 
 test('a command of several steps goes by its name, and says which step failed', () => {
-  const reset = { gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null }, projectName: 'ShopServer', script: '@reset0001', title: 'Reset DB and deploy', line: ':orders:seedDB && :orders:deploy' }
+  const reset = { target: { buildId: 'gradle:/b', module: '' }, projectName: 'ShopServer', script: '@reset0001', title: 'Reset DB and deploy', line: ':orders:seedDB && :orders:deploy' }
   assert.deepEqual(finishNotice({ ...run(1), ...reset }, 'always'), { title: '❌ Reset DB and deploy', body: 'Failed at step 1 of 2, :orders:seedDB (exit code 1) after 2m 13s' })
   assert.deepEqual(finishNotice({ ...run(1), ...reset, step: 1 }, 'always')?.body, 'Failed at step 2 of 2, :orders:deploy (exit code 1) after 2m 13s')
   assert.deepEqual(finishNotice({ ...run(0), ...reset, step: 1 }, 'always'), { title: '✅ Reset DB and deploy', body: 'Finished in 2m 13s' })

@@ -8,7 +8,7 @@ const [master, fix, tool] = [tree('master'), tree('fix'), tree('tool', 'other')]
 
 const nodeOf = (path: string, module: string): [string, SectionNode] => [
   `gradle:${path}|:${module}`,
-  { name: `:${module}`, tool: 'gradle', gradle: { buildId: path, taskPrefix: `:${module}:` }, place: '', scriptOf: (task) => ({ command: `gradlew :${module}:${task}` }) }
+  { name: `:${module}`, tool: 'gradle', target: { buildId: `gradle:${path}`, module }, place: '', scriptOf: (task) => ({ command: `gradlew :${module}:${task}` }) }
 ]
 
 /** Every worktree has a module :app; only master has :old. A module takes any task. */
@@ -18,13 +18,13 @@ const nodesOf = ({ path }: Worktree): Map<string, SectionNode> =>
     ...(path === master.path ? [nodeOf(path, 'old')] : []),
     // The build, with one saved command.
     [`gradle:${path}`, {
-      name: 'shop', tool: 'gradle', gradle: { buildId: path, taskPrefix: '' }, place: '',
+      name: 'shop', tool: 'gradle', target: { buildId: `gradle:${path}`, module: '' }, place: '',
       scriptOf: (script) => (script === '@reset0001' ? { command: 'gradlew :a:x && gradlew :a:y', title: 'Reset', place: 'x → y' } : script.startsWith('@') ? null : { command: `gradlew ${script}` })
     }]
   ])
 
 const run = (one: Worktree, node: string, script: string, startedAt: number, ended?: number): RunEntry => ({
-  id: 'run00001', key: `${node}::${script}`, projectPath: node, projectName: ':app', script, tool: 'gradle', gradle: { buildId: one.path, taskPrefix: ':app:', wrapperDir: null },
+  id: 'run00001', key: `${node}::${script}`, projectPath: node, projectName: ':app', script, tool: 'gradle', target: { buildId: `gradle:${one.path}`, module: 'app' },
   terminalId: 't', workspaceId: one.id, command: 'saved command', startedAt, ...(ended === undefined ? {} : { finishedAt: startedAt + 1, exitCode: ended })
 })
 
@@ -47,13 +47,13 @@ test('a pinned or used task shows in every worktree that has it, ready to run th
   assert.deepEqual(sections.map((section) => section.rows), [
     [{
       key: 'gradle:/ws/fix|:app::deploy', workspaceId: 'id-fix', projectPath: 'gradle:/ws/fix|:app', projectName: ':app', tool: 'gradle',
-      gradle: { buildId: '/ws/fix', taskPrefix: ':app:' }, script: 'deploy', command: 'gradlew :app:deploy', place: '', count: 0, pinned: true
+      target: { buildId: 'gradle:/ws/fix', module: 'app' }, script: 'deploy', command: 'gradlew :app:deploy', place: '', count: 0, pinned: true
     }],
     [
-      { ...sections[0].rows[0], key: 'gradle:/ws/master|:app::deploy', workspaceId: 'id-master', projectPath: 'gradle:/ws/master|:app', gradle: { buildId: '/ws/master', taskPrefix: ':app:' } },
+      { ...sections[0].rows[0], key: 'gradle:/ws/master|:app::deploy', workspaceId: 'id-master', projectPath: 'gradle:/ws/master|:app', target: { buildId: 'gradle:/ws/master', module: 'app' } },
       {
         key: 'gradle:/ws/master|:old::dev', workspaceId: 'id-master', projectPath: 'gradle:/ws/master|:old', projectName: ':old', tool: 'gradle',
-        gradle: { buildId: '/ws/master', taskPrefix: ':old:' }, script: 'dev', command: 'gradlew :old:dev', place: '', count: 3, pinned: false
+        target: { buildId: 'gradle:/ws/master', module: 'old' }, script: 'dev', command: 'gradlew :old:dev', place: '', count: 3, pinned: false
       }
     ]
   ])
@@ -79,7 +79,7 @@ test('a saved command shows in every worktree under its name; one typed to run o
   const sections = sectionsOf({ pins: ['gradle:{shop}::@reset0001', 'gradle:{shop}::@deleted01'] })
   assert.deepEqual(sections.map(({ rows }) => rows.map(({ script, title, place }) => [script, title, place])), [[['@reset0001', 'Reset', 'x → y']], [['@reset0001', 'Reset', 'x → y']]])
   const line = ':a:x && :a:y'
-  const typed = { ...run(fix, 'gradle:/ws/fix', line, 1), line, gradle: { buildId: '/ws/fix', taskPrefix: '', wrapperDir: null } }
+  const typed = { ...run(fix, 'gradle:/ws/fix', line, 1), line, target: { buildId: 'gradle:/ws/fix', module: '' } }
   assert.deepEqual(sectionsOf({ runs: [typed] })[0].rows.map(({ script, title, command }) => [script, title, command]), [[line, undefined, 'saved command']])
 })
 

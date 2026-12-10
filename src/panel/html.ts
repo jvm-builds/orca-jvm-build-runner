@@ -1,6 +1,7 @@
-// The HTML both views are made of. Every value from Gradle and Orca goes through esc().
+// The HTML the views are made of. Every value from a build tool or from Orca goes through esc().
 import { durationOf, outcomeOf } from '../core/run-status'
-import type { RunEntry } from '../core/types'
+import { TOOLS } from '../core/tools'
+import type { RunEntry, Tool } from '../core/types'
 import { ICONS, type IconName } from './icons'
 
 export const esc = (value: string): string =>
@@ -14,6 +15,10 @@ export const askButton = (icon: IconName, action: string, label: string, data: s
   asking
     ? `<button class="c-ask_btn" data-action="${action}" ${data} title="Click again: ${esc(label)}" aria-label="${esc(`${question} Click again: ${label}`)}">${question}</button>`
     : iconButton(icon, action, label, data)
+
+/** Runs the build's tool for what its files do not say. */
+export const listAllButton = (tool: Tool, buildId: string): string =>
+  `<button class="c-link_btn" data-action="tasks-refresh" data-build="${esc(buildId)}" title="Runs this build's ${TOOLS[tool].label}: only do it for code you trust.">List all ${tool === 'gradle' ? 'tasks' : 'goals'}</button>`
 
 export const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`

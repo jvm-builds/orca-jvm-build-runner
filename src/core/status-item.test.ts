@@ -4,7 +4,7 @@ import type { RunEntry } from './types'
 
 const run = (script: string, exitCode?: number, module = true): RunEntry => ({
   id: 'run00001', key: script, projectPath: 'p', projectName: module ? ':app' : 'shop', script, tool: 'gradle',
-  gradle: { buildId: '/b', taskPrefix: module ? ':app:' : '', wrapperDir: null },
+  target: { buildId: 'gradle:/b', module: module ? 'app' : '' },
   terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, ...(exitCode === undefined ? {} : { finishedAt: 27_000, exitCode })
 })
 
@@ -21,7 +21,7 @@ test('names the task that runs, counts several, whatever ended before', () => {
 })
 
 test('a command of several steps: its name and where it is', () => {
-  const reset = { ...run('@reset0001'), title: 'Reset DB and deploy', line: ':m:seedDB && :m:deployToStaging', gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null } }
+  const reset = { ...run('@reset0001'), title: 'Reset DB and deploy', line: ':m:seedDB && :m:deployToStaging', target: { buildId: 'gradle:/b', module: '' } }
   const text = (step?: number) => {
     const item = statusItem([{ ...reset, ...(step === undefined ? {} : { step }) }], null, 'always')
     return item.visible && item.text

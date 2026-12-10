@@ -14,6 +14,8 @@ test('a key is shared by the worktrees of its project, and only them', () => {
   assert.equal(gradle, 'gradle:{git:shop}/build|:app::clean build')
   assert.equal(expandKey(gradle, TREES)[1], 'gradle:C:/ws/shop/fix/build|:app::clean build')
   assert.equal(shareKey('gradle:C:/ws/shop/master|:app::test', TREES), 'gradle:{git:shop}|:app::test')
+  const maven = shareKey('maven:C:/ws/shop/master|:libs/core::flyway:info', TREES)
+  assert.deepEqual([maven, expandKey(maven, TREES)[1]], ['maven:{git:shop}|:libs/core::flyway:info', 'maven:C:/ws/shop/fix|:libs/core::flyway:info'])
 })
 
 test('the deepest worktree owns a key, and folders that only start alike do not match', () => {

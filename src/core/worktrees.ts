@@ -12,10 +12,11 @@ export type Worktree = {
   projectName: string | null
 }
 
-const GRADLE = 'gradle:'
-
-/** A key or node id without its "gradle:" scheme: what is left starts with a folder or a project. */
-const split = (key: string): [scheme: string, rest: string] => (key.startsWith(GRADLE) ? [GRADLE, key.slice(GRADLE.length)] : ['', key])
+/** A key or node id without its "gradle:" or "maven:" scheme: what is left starts with a folder or a project. */
+const split = (key: string): [scheme: string, rest: string] => {
+  const scheme = /^(gradle|maven):/.exec(key)?.[0] ?? ''
+  return [scheme, key.slice(scheme.length)]
+}
 
 const isWithin = (path: string, root: string): boolean => path.startsWith(root) && (path.length === root.length || '/|:'.includes(path[root.length]))
 

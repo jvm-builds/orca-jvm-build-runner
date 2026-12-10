@@ -1,0 +1,14 @@
+<project>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>shop</artifactId>
+    <version>1</version>
+  </parent>
+  <artifactId>shop-libs</artifactId>
+  <packaging>pom</packaging>
+
+  <modules>
+    <module>pricing</module>
+    <module>stock</module>
+  </modules>
+</project>

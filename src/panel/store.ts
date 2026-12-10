@@ -15,7 +15,7 @@ export type PanelState = {
   tab: ViewTab
   /** Groups the person opened or closed: each flips its default (small builds open, modules closed). */
   collapsed: string[]
-  /** The Gradle node the command editor shows under, or null. */
+  /** The node the command editor shows under, or null. */
   editorAt: string | null
   /** The saved command whose delete button waits for a second click. */
   asking: string | null
@@ -79,8 +79,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
 
   const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
 
-  /** Gradle module ids look like `gradle:<build>|:<module>`; build-wide nodes have no `|:`. */
-  const isModuleId = (id: string): boolean => id.startsWith('gradle:') && id.includes('|:')
+  /** Module ids look like `gradle:<folder>|:<module>`; build-wide nodes have no `|:`. */
+  const isModuleId = (id: string): boolean => id.includes('|:')
 
   /** What the worker must send: open modules get every task, the search gets its matches. */
   const viewRequest = (): ViewRequest => ({
@@ -121,7 +121,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     const project = findProject(projectPath)
     if (!workspace || !project) return Promise.resolve()
     return mutate(() =>
-      request('script.run', { workspaceId: workspace.id, projectPath, projectName: project.name, tool: project.tool, script, gradle: project.gradle })
+      request('script.run', { workspaceId: workspace.id, projectPath, projectName: project.name, tool: project.tool, script, target: project.target })
     )
   }
 
@@ -137,8 +137,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     runRow: async (key: string): Promise<void> => {
       const row = state.runner.sections.flatMap((section) => section.rows).find((one) => one.key === key)
       if (!row) return
-      const { workspaceId, projectPath, projectName, tool, script, gradle } = row
-      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, tool, script, gradle }))
+      const { workspaceId, projectPath, projectName, tool, script, target } = row
+      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, tool, script, target }))
     },
     /** Row click in the All tab: focus the terminal of a running task, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>
@@ -160,13 +160,13 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       if (times || state.times) patch({ times })
     },
     toggleTimes: () => patch({ timesOpen: !state.timesOpen }),
-    /** Flips a group; opening a Gradle module fetches its tasks. */
+    /** Flips a group; opening a module fetches its tasks. */
     toggleProject: async (path: string): Promise<void> => {
       const opening = !state.collapsed.includes(path)
       patch({ collapsed: opening ? [...state.collapsed, path] : state.collapsed.filter((p) => p !== path) })
       if (opening && isModuleId(path)) await refilter()
     },
-    /** Shows the command editor under a Gradle node; null hides it. */
+    /** Shows the command editor under a node; null hides it. */
     showEditor: (editorAt: string | null) => patch({ editorAt }),
     /** Deletes a saved command, on the second click. */
     removeCommand: async (id: string): Promise<void> => {
@@ -175,10 +175,10 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       await mutate(() => request('command.remove', { id }))
       await refresh()
     },
-    /** Asks Gradle for a build's tasks again; the panel rescans now (Loading…) and when Gradle is done. */
-    refreshGradle: async (buildId: string): Promise<void> => {
+    /** Asks the build tool for a build's tasks; the panel rescans now (Loading…) and when the tool is done. */
+    refreshTasks: async (buildId: string): Promise<void> => {
       await guard(async () => {
-        await request('gradle.refresh', { buildId })
+        await request('tasks.refresh', { buildId })
         return {}
       })
       await refresh()

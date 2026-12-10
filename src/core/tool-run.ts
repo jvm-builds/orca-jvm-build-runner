@@ -1,5 +1,5 @@
-// The Node side of Gradle support: runs the task listing in the background and fingerprints the
-// build files. Kept apart from gradle.ts so that one stays pure and testable.
+// The Node side of the build tools: runs one in the background, and tells when build files changed. Kept apart
+// from the finders, which stay pure and testable.
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 
@@ -29,7 +29,7 @@ export const fingerprint = (files: readonly string[]): string => {
   return `${files.length}:${(hash >>> 0).toString(36)}`
 }
 
-export type GradleRun = { ok: boolean; stdout: string; message: string }
+export type ToolRun = { ok: boolean; stdout: string; message: string }
 
 const tail = (text: string, lines: number): string => text.trimEnd().split(/\r?\n/).slice(-lines).join('\n')
 
@@ -37,7 +37,7 @@ const tail = (text: string, lines: number): string => text.trimEnd().split(/\r?\
  * Runs `command` through the shell in `cwd` and collects its output. Stops it (and its child
  * processes) after `timeoutMs`. Never rejects: a failure is `ok: false` with a message.
  */
-export const runGradle = (command: string, cwd: string, timeoutMs: number): Promise<GradleRun> =>
+export const runTool = (label: string, command: string, cwd: string, timeoutMs: number): Promise<ToolRun> =>
   new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
@@ -46,7 +46,7 @@ export const runGradle = (command: string, cwd: string, timeoutMs: number): Prom
     try {
       child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, TERM: 'dumb' } })
     } catch (error) {
-      resolve({ ok: false, stdout: '', message: `Could not start Gradle: ${String(error)}` })
+      resolve({ ok: false, stdout: '', message: `Could not start ${label}: ${String(error)}` })
       return
     }
     const timer = setTimeout(() => {
@@ -58,13 +58,13 @@ export const runGradle = (command: string, cwd: string, timeoutMs: number): Prom
     child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
     child.on('error', (error) => {
       clearTimeout(timer)
-      resolve({ ok: false, stdout, message: `Could not start Gradle: ${error.message}` })
+      resolve({ ok: false, stdout, message: `Could not start ${label}: ${error.message}` })
     })
     child.on('close', (code) => {
       clearTimeout(timer)
       const limit = timeoutMs >= 60000 ? `${Math.round(timeoutMs / 60000)} minutes` : `${Math.round(timeoutMs / 1000)} seconds`
-      if (timedOut) resolve({ ok: false, stdout, message: `Gradle did not answer within ${limit} and was stopped.\n${tail(stderr || stdout, 15)}` })
+      if (timedOut) resolve({ ok: false, stdout, message: `${label} did not answer within ${limit} and was stopped.\n${tail(stderr || stdout, 15)}` })
       else if (code === 0) resolve({ ok: true, stdout, message: '' })
-      else resolve({ ok: false, stdout, message: `Gradle failed (exit code ${code}).\n${tail(stderr || stdout, 15)}` })
+      else resolve({ ok: false, stdout, message: `${label} failed (exit code ${code}).\n${tail(stderr || stdout, 15)}` })
     })
   })

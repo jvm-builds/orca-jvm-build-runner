@@ -2,14 +2,15 @@
 // store.ts, so it runs in Node tests; editor-box.ts draws it.
 import type { PluginBridgeApi } from 'orca/host'
 import { insertTask } from '../core/complete'
-import type { CommandHelp, RunnerState } from '../core/types'
+import type { CommandHelp, RunnerState, Tool } from '../core/types'
 import { messageOf } from './store'
 
 export type EditorTarget = {
   /** The group the editor shows under. */
   node: string
   buildId: string
-  /** The module it was opened from, whose tasks need no path; null for the build. */
+  tool: Tool
+  /** The module it was opened from, which need not be said in the line; null for the build. */
   module: string | null
   /** The saved command being changed; unset for a new one. */
   id?: string
@@ -98,7 +99,7 @@ export const createEditor = (request: PluginBridgeApi['request'], onChange: (sta
     },
     /** Suggestions for where the cursor is, without typing. */
     suggest: (cursor: number): Promise<void> => askHelp(cursor),
-    /** Gradle listed the tasks meanwhile. */
+    /** The build tool listed the tasks meanwhile. */
     refresh: (): Promise<void> => askHelp(-1, true),
     /** Moves the choice up or down the suggestions. */
     move: (by: 1 | -1): void => {

@@ -5,7 +5,7 @@
 <h1 align="center">JVM Build Runner</h1>
 
 <p align="center">
-  <strong>An <a href="https://github.com/stablyai/orca">Orca</a> plugin for Gradle® and Java projects:<br>find, run and follow every task of your builds from the sidebar.</strong>
+  <strong>An <a href="https://github.com/stablyai/orca">Orca</a> plugin for Gradle®, Apache Maven™ and Java projects:<br>find, run and follow every task of your builds from the sidebar.</strong>
 </p>
 
 <p align="center">
@@ -17,17 +17,17 @@
 
 ## ✨ Features
 
-- 🌳 **Every build of the workspace**: modules from `include` and `includeFlat`, and, once you ask, **all** their tasks from `gradlew tasks --all`, as a build → module → task tree
+- 🌳 **Every build of the workspace**, Gradle and Maven alike, as a build → module → task tree
 - ⚡ **One-click run**: click a task to run it in a new Orca terminal; click it again to jump to that terminal
-- 🔗 **Your own commands**: chain tasks with `&&`, with completion over every task of the build, and keep them under a name
+- 🔗 **Your own commands**: chain tasks with `&&`, with completion over everything the build can run, and keep them under a name
 - ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
 - 🔔 **Notifications** when a run ends (always, only failures, or never)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run tasks, and those you pinned ⭐
 - 🌿 **By worktree**: pins, counts and commands are shared by all worktrees of a project, and you can run or stop a task in another one without leaving yours
-- ⏱️ **Build times** (experiment, off by default): how long you waited for this project's builds
-- 🐘 **Your Gradle**: the build's wrapper (`gradlew`) or a local installation, with your extra arguments; bash, zsh or PowerShell
-- 🛡️ **Nothing runs unasked**: the plugin never starts a repository's Gradle without a click
+- ⏱️ **Build times** (experiment, Gradle only, off by default): how long you waited for this project's builds
+- 🧰 **Your Gradle, your Maven**: the build's wrapper (`gradlew`, `mvnw`) or a local installation, with your extra arguments; bash, zsh or PowerShell
+- 🛡️ **Nothing runs unasked**: the plugin never starts a repository's Gradle or Maven without a click
 
 ## 🚀 Install
 
@@ -51,11 +51,14 @@ orca plugin install ojacquemart/orca-jvm-build-runner --approve <fingerprint>
 
 ## 🧭 Usage
 
-1. Open a workspace (a Git worktree or folder) that contains a Gradle build.
+1. Open a workspace (a Git worktree or folder) that contains a Gradle or Maven build.
 2. Click the **JVM Builds** icon in Orca's right sidebar.
 3. In the All tab, click a task (or press <kbd>Enter</kbd> on it) to run it.
-4. Click **List all tasks** on a build to see more than the basic tasks. That runs the build's own code: only do it for
-   builds you trust.
+4. Some builds offer more. With Gradle, **List all tasks** shows all of them instead of the basic ones. With Maven,
+   **List all goals** is there when plugins of the build were never downloaded. Both run the build's own code: only do it
+   for builds you trust.
+
+On this page, a *task* is also a phase or a goal of Maven.
 
 Hover a row for its actions:
 
@@ -72,9 +75,26 @@ Hover a row for its actions:
 
 ### The tree
 
-Each build lists first every task name of the build, with its group and how many modules have it. These run without a
-module prefix (`gradlew build`), so Gradle runs them in every module that has the task. The modules follow, closed; their
-tasks run as `gradlew :module:task`. Searching opens everything that matches. Builds with more than 10 modules start closed.
+Each build lists first every task name of the build, with its group and which modules have it. The modules follow,
+closed. Searching opens everything that matches. Builds with more than 10 modules start closed.
+
+What a click runs, which the row's tooltip says too:
+
+| | On the build | On a module |
+| --- | --- | --- |
+| Gradle task | `gradlew build`: every module that has it | `gradlew :app:build` |
+| Maven phase | `mvnw test`: every module | `mvnw -pl app -am test`: the module, and those it needs |
+| Maven goal | `mvnw -pl api,app flyway:migrate`: the modules that have it | `mvnw -pl app flyway:migrate` |
+
+### Maven's phases and goals
+
+- The rows are the phases people start (`clean`, `validate`, `compile`, `test`, `package`, `verify`, `install`, `site` and
+  `deploy`), then the goals of the plugins that the poms name. Completion knows the other phases too.
+- **A goal runs in its module alone**, as the modules it needs rarely have that goal. Maven takes those from your local
+  repository, as you last installed them. A command of your own can do both: `install -DskipTests && spring-boot:run`,
+  saved from the module.
+- A module that only a profile has runs with that profile: `mvnw -Pe2e -pl e2e -am verify`.
+- An execution that no phase runs has a row of its own, such as `exec:java@seed`.
 
 ### Your own commands
 
@@ -83,15 +103,22 @@ tasks run as `gradlew :module:task`. Searching opens everything that matches. Bu
 ```text
 Name     Reset DB and run
 Command  :app:flywayClean :app:flywayMigrate && :app:bootRun
+
+Name     Rebuild and run
+Command  -pl app -am install -DskipTests && -pl app spring-boot:run
 ```
 
-- **Completion.** Part of a name is enough: `app mig` finds `:app:flywayMigrate`. <kbd>Tab</kbd> or <kbd>Enter</kbd> puts
-  the suggestion in with its full path, <kbd>↑</kbd> <kbd>↓</kbd> choose another, <kbd>Esc</kbd> hides them. The tasks are
-  those Gradle listed for this build, else for the same build in another worktree, else the basic ones from the build files.
-- **`>_` on a module** opens the same editor with that module's tasks first: there, `clean` means `:app:clean`.
-- **Steps.** Each side of `&&` is a Gradle run of its own, started only once the one before succeeded. Tasks of a single
-  run have no certain order: with `org.gradle.parallel`, Gradle may start one before another that it should wait for.
-  Options such as `-x test` belong to their step.
+- **Completion.** Part of a name is enough: `app mig` finds `:app:flywayMigrate`, and `boot run` finds `spring-boot:run`.
+  After Maven's `-pl` and `-P` come the modules and the profiles. <kbd>Tab</kbd> or <kbd>Enter</kbd> puts the suggestion
+  in, <kbd>↑</kbd> <kbd>↓</kbd> choose another, <kbd>Esc</kbd> hides them. Gradle's tasks are those it listed for this
+  build, else for the same build in another worktree, else the basic ones from the build files.
+- **`>_` on a module** opens the same editor for that module. There, `clean` means `:app:clean` with Gradle, and
+  `-pl app clean` with Maven.
+- **Steps.** Each side of `&&` is a run of its own, started only once the one before succeeded. Tasks of a single
+  Gradle run have no certain order: with `org.gradle.parallel`, Gradle may start one before another that it should wait for.
+  Options such as `-x test` or `-DskipTests` belong to their step.
+- **One test of a Maven module**: `test -Dtest=PriceTest`. The modules it needs have no such test, which would fail them:
+  the plugin adds the option that allows it.
 - **Save** lists the command under *My commands* on top of its build and pins it, so it shows in the Frequent tab of every
   worktree of the project. Unpinning only takes it out of that tab. ✎ changes it, from either tab.
 - **Run once** runs the line without keeping or counting it.
@@ -124,8 +151,8 @@ With **Gradle: Track build times** on, the Frequent tab ends with a line such as
 Click it for the times by worktree. **Gradle: Days of build times** sets how far back it goes: 2 to 14 days, as Gradle
 deletes its logs after 14.
 
-- It counts the builds of the project you are in, wherever they were started: panel, terminal or IDE. Builds that
-  Claude Code ran are shown apart.
+- It counts the Gradle builds of the project you are in, wherever they were started: panel, terminal or IDE. Builds that
+  Claude Code ran are shown apart. Maven keeps no such logs.
 - A build counts when it ended by itself, well or not; a cancelled one, such as a server you stopped, does not.
   Builds that ran side by side count once.
 - The times come from the logs Gradle keeps in `~/.gradle/daemon`. They are a few seconds shorter than those of the
@@ -144,32 +171,51 @@ deletes its logs after 14.
 | Gradle: Extra arguments | Added to every run and task listing, e.g. `--offline` | empty |
 | Gradle: Track build times | Show how long this project's builds took, at the end of the Frequent tab | off |
 | Gradle: Days of build times | How many days they go back, today included (2 to 14) | 7 |
+| Maven: Distribution | `Wrapper (mvnw)` or `Local installation` | `Wrapper` |
+| Maven: Local installation | Maven home folder, or an executable: `mvn`, or `mvnd`, the Maven Daemon; empty = `mvn` from the PATH | empty |
+| Maven: Extra arguments | Added to every run, e.g. `-T1C` | empty |
+| Maven: Build needed modules | Phases run on one module also run on the modules it needs (`-am`) | on |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | General: Notify when a task finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for builds (0 = root only, max 4) | `2` |
 | General: Frequently run count | Most used tasks in each section of the Frequent tab, pinned ones excluded (max 20) | `5` |
 
+Extra arguments are quoted for your shell: only values with spaces need quotes, as in `"-Dnote=two words"`.
+
 ## 🔬 How it works
 
-**Finding builds.** A folder with `settings.gradle(.kts)` is a build. Its modules come from `include`
+**Finding Gradle builds.** A folder with `settings.gradle(.kts)` is a build. Its modules come from `include`
 (folders below it: `a:b` is `a/b`) and `includeFlat` (folders next to it), and those folders are never
 listed again as builds of their own. When the settings compute their includes in code, sub-folders (two
 levels) with a build file are listed instead. A lone `build.gradle(.kts)` that no build includes is a
-build without modules. Folders such as `build`, `out`, `target`, `node_modules` and hidden ones are never searched.
+build without modules.
 
-**Finding tasks.** A new build first shows basic tasks, read from its build files: `assemble`, `build`, `check`,
+**Finding Maven builds.** A `pom.xml` that no other one lists as its module is a build. Its modules come from `<modules>`
+(`<subprojects>` with Maven 4), those of profiles included.
+
+Folders such as `build`, `out`, `target`, `node_modules` and hidden ones are never searched.
+
+**Finding Gradle's tasks.** A new build first shows basic tasks, read from its build files: `assemble`, `build`, `check`,
 `clean`, `test`, `bootRun` / `run` when the Spring Boot / `application` plugin is applied, and tasks declared
 with `tasks.register(...)` / `task x` in the build file, `gradle/*.gradle` and `buildSrc`. **List all tasks** runs
 `gradlew tasks --all --console=plain -q` in the background (in the build folder, stopped after 5 minutes); the result
 is kept. When the build files change, the build says the tasks may be out of date; click ↻ on it to ask Gradle again.
 If Gradle fails, its error shows on the build.
 
-**Which Gradle.** By default the build's wrapper: the `gradlew` next to the settings file, else the nearest
-one in a parent folder up to the workspace root. Commands run from the build folder:
+**Finding Maven's goals.** The plugin reads the poms as Maven does, parents included, and then what each plugin says of
+itself in its jar, in Maven's local repository. Maven does not run for that. A plugin that was never downloaded has
+nothing to read: the build says so, and **List all goals** has Maven download what is missing, in the background
+(`mvnw -B -q org.apache.maven.plugins:maven-dependency-plugin:resolve-plugins`, stopped after 5 minutes).
+
+The local repository is the one named by `-Dmaven.repo.local` in **Maven: Extra arguments**, else by Maven's
+`settings.xml`, else `~/.m2/repository`. From `settings.xml`, only `<localRepository>` is read.
+
+**Which Gradle, which Maven.** By default the build's wrapper: the `gradlew` or `mvnw` in the build's folder, else the
+nearest one in a parent folder up to the workspace root. Commands run from the build folder:
 `cd <build> && ./gradlew :module:task` (PowerShell: `Set-Location -LiteralPath '<build>'; .\gradlew.bat :module:task`).
-With **Gradle: Distribution** set to *Local installation*, or for a build without a wrapper, the plugin uses
-**Gradle: Local installation** or `gradle` from the PATH.
+With **Distribution** set to *Local installation*, or for a build without a wrapper, the plugin uses the
+**Local installation** of that tool, or `gradle` / `mvn` from the PATH.
 
 **Knowing when a run ends.** Orca does not tell plugins when a terminal's command ends, so the line typed into the
 terminal saves the command's exit code to a small file when it ends, however it ends:
@@ -187,8 +233,9 @@ are done to `<id>.step`.
 - A finished run stays listed until you close its terminal; ⟳ runs it again.
 
 **Files it keeps.** In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under
-`orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `gradle/` one task list
-per build, deleted after 90 days. You can delete the folder at any time: builds then ask for **List all tasks** again.
+`orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `tasks/` what Gradle or
+Maven answered, one file per build, deleted after 90 days. You can delete the folder at any time: Gradle builds then ask
+for **List all tasks** again.
 
 ## 🔐 Permissions
 
@@ -201,16 +248,18 @@ per build, deleted after 90 days. You can delete the folder at any time: builds 
 | `storage:own` | Keep runs, run counts, pins and your commands |
 | `settings:own` | Read the settings above |
 
-The worker reads Gradle build files with Node on your machine, runs `gradlew tasks --all` itself when you click
-**List all tasks**, and Orca's own command line when you click its status bar item. With **Gradle: Track build times**
-on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends
-nothing over the network; Gradle may download what your build needs, as it does on the command line.
+With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
+local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**, and Orca's
+own command line when you click its status bar item. With **Gradle: Track build times** on, it also reads Gradle's logs,
+and keeps only the time, the folder and who started a build, in memory. The plugin sends nothing over the network; Gradle
+and Maven may download what your build needs, as they do on the command line.
 
 ## 🗺️ Limitations
 
-- **Gradle only**, for now.
 - **Remote (SSH) workspaces** are not supported yet: the worker can only read files on the machine running Orca.
 - Only tasks started from the panel appear in the Running tab.
+- **Maven profiles** that a JDK, an operating system or a file turns on count as off: the goals that only they bring have
+  no rows. You can still type them in a command.
 
 ## 🛠️ Development
 
@@ -232,8 +281,10 @@ src/
   worker.ts               Node worker: answers the panel, starts tasks, notifies
   protocol.ts             typed requests and events between panel and worker
   services/               the worker's side effects
-    scan.ts               the Gradle builds of the workspace
-    gradle-tasks.ts       Gradle's task lists: asked for on click, one file per build
+    scan.ts               the builds of the workspace
+    task-lists.ts         what Gradle or Maven answered when asked for every task
+    maven-repository.ts   Maven's local repository: poms and plugins
+    jar.ts                reads one file out of a jar
     runs.ts               follows runs until they end or their terminal is closed
     exit-files.ts         the files exit codes are saved to
     favorites.ts          pins and run counts, kept once per project
@@ -245,8 +296,12 @@ src/
     cell.ts               one stored value, held in memory and saved in order
     cache-dir.ts, settings.ts
   core/                   logic shared by worker and panel
-    gradle.ts             finds builds, modules and tasks
-    gradle-command.ts     command lines and quoting
+    gradle.ts             finds Gradle's builds, modules and tasks
+    maven.ts              finds Maven's builds, modules and goals
+    maven-words.ts        Maven's phases, and the options that say where they run
+    build.ts              what both kinds of build have in common, as the panel's nodes
+    tools.ts              names, programs and options of both tools
+    build-command.ts      command lines and quoting
     command-line.ts       reads a typed command: steps, tasks, options
     complete.ts           completion and notes for the command editor
     build-log.ts          finds builds in Gradle's logs
@@ -257,7 +312,8 @@ src/
     worktrees.ts          keys shared by the worktrees of a project
     runner-state.ts       run counts and pins
     filter.ts             search, and what one answer to the panel carries
-    gradle-runner.ts, node-fs.ts, types.ts
+    xml.ts                a small XML reader, for poms
+    folders.ts, node-fs.ts, tool-run.ts, types.ts
   panel/
     index.html, panel.css markup and styles (Orca theme variables)
     view.ts               state → HTML (pure, escaped): the tabs and the All tab
@@ -268,7 +324,7 @@ src/
     editor-box.ts         draws the command editor and reads its keys
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
-  fixtures/               sample builds used by the tests
+  fixtures/               sample builds and helpers for the tests
 ```
 
 ## 🙏 Where it comes from
@@ -281,5 +337,6 @@ things in terminals are theirs. Their plugin runs `package.json` scripts; the tw
 
 [MIT](LICENSE) © duknd (Nguyễn Đăng Đức) and Olivier Jacquemart
 
-Gradle is a registered trademark of Gradle, Inc.; Java is a registered trademark of Oracle and/or its affiliates.
-This plugin is an independent project, neither made nor endorsed by them.
+Gradle is a registered trademark of Gradle, Inc. Apache Maven and Maven are trademarks of The Apache Software Foundation.
+Java is a registered trademark of Oracle and/or its affiliates. This plugin is an independent project, neither made nor
+endorsed by any of them.

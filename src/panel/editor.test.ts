@@ -4,8 +4,8 @@ import { createEditor } from './editor'
 
 const RUNNER: RunnerState = { runs: [], pins: [], sections: [] }
 const INIT = { path: ':orders:seedDB', group: 'database' }
-const NEW = { node: 'gradle:/b', buildId: '/b', module: null, name: '', line: '' }
-const HELP = { items: [INIT, { path: ':orders:seedDBs' }], more: 0, from: 0, to: 8, done: false, notes: [], source: 'gradle' }
+const NEW = { node: 'gradle:/b', buildId: 'gradle:/b', tool: 'gradle' as const, module: null, name: '', line: '' }
+const HELP = { items: [INIT, { path: ':orders:seedDBs' }], more: 0, from: 0, to: 8, done: false, notes: [], source: 'listed' }
 
 /** An editor over a worker that answers with `answers`; a function gets the input. */
 const setup = (answers: Record<string, unknown> = {}) => {
@@ -27,7 +27,7 @@ test('opening shows no suggestions; typing does, with the best one ready for Ent
   await editor.open(NEW)
   assert.deepEqual([editor.get()?.help?.items, editor.get()?.active], [[], -1])
   await editor.type('ord seed', 8)
-  assert.deepEqual(calls.at(-1), ['command.help', { buildId: '/b', module: null, line: 'ord seed', cursor: 8 }])
+  assert.deepEqual(calls.at(-1), ['command.help', { buildId: 'gradle:/b', module: null, line: 'ord seed', cursor: 8 }])
   assert.deepEqual([editor.get()?.help?.items.length, editor.get()?.active], [2, 0])
   editor.move(-1)
   assert.equal(editor.get()?.active, 1)
@@ -75,7 +75,7 @@ test('saving closes the editor; a refused name stays in it', async () => {
   await editor.open({ ...NEW, id: 'reset0001', name: 'Reset', line: ':orders:seedDB' })
   // Enter held down, or pressed twice.
   await Promise.all([editor.save(), editor.save()])
-  assert.deepEqual(asked('command.save'), [{ buildId: '/b', module: null, id: 'reset0001', name: 'Reset', line: ':orders:seedDB' }])
+  assert.deepEqual(asked('command.save'), [{ buildId: 'gradle:/b', module: null, id: 'reset0001', name: 'Reset', line: ':orders:seedDB' }])
   assert.deepEqual([editor.get(), done], [null, [RUNNER]])
 
   const refused = setup({ 'command.save': new Error('Give the command a name.') })
@@ -91,6 +91,6 @@ test('run once: started, not saved', async () => {
   const { editor, asked, done } = setup({ 'command.run': RUNNER })
   await editor.open({ ...NEW, line: ':orders:seedDB' })
   await editor.runOnce()
-  assert.deepEqual(asked('command.run'), [{ workspaceId: 'ws-1', buildId: '/b', module: null, line: ':orders:seedDB' }])
+  assert.deepEqual(asked('command.run'), [{ workspaceId: 'ws-1', buildId: 'gradle:/b', module: null, line: ':orders:seedDB' }])
   assert.deepEqual([editor.get(), done, asked('command.save')], [null, [RUNNER], []])
 })

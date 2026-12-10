@@ -1,10 +1,9 @@
 // Knowing when a run ends, and how. Orca has no "command finished" event for plugins, so the line typed
 // into the terminal saves the command's exit code to a small file, which the worker looks for
 // (services/exit-files.ts). Nothing is read from the terminal.
+import { powershellQuote, shellQuote } from './build-command'
 import { stepsOf } from './command-line'
-import { gradleArgs } from './gradle'
-import { powershellQuote, shellQuote } from './gradle-command'
-import type { GradleTarget, RunEntry, ShellSyntax } from './types'
+import type { RunEntry, ShellSyntax } from './types'
 
 /** The exit code of a run the person interrupted (Ctrl+C), as shells report it. */
 export const STOPPED_EXIT_CODE = 130
@@ -50,9 +49,9 @@ export const formatDuration = (ms: number): string => {
 /** How long a finished run took. */
 export const durationOf = (run: RunEntry): string => formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
 
-/** A run by its name: a module's tasks go by their full Gradle path, which already names the module. */
-export const nameOf = ({ gradle, script, title }: { gradle: GradleTarget; script: string; title?: string }): string =>
-  title ?? (gradle.taskPrefix ? gradleArgs(gradle.taskPrefix, script) : script)
+/** A run by its name. A module's tasks name the module too, the way the tool writes it: ":app:test", "test @ shop-app". */
+export const nameOf = ({ tool, target, projectName, script, title }: Pick<RunEntry, 'tool' | 'target' | 'projectName' | 'script' | 'title'>): string =>
+  title ?? (!target.module ? script : tool === 'gradle' ? `:${target.module}:${script}` : `${script} @ ${projectName}`)
 
 /** Where a failed run ended, when it had several steps: " at step 1 of 2, :orders:seedDB". */
 const failedStep = ({ line, step = 0 }: RunEntry): string => {
@@ -74,7 +73,7 @@ export const finishNotice = (run: RunEntry, when: NotifyWhen): { title: string; 
   if (outcome === null || outcome === 'stopped' || when === 'never') return null
   if (outcome === 'success' && when === 'failures') return null
   const name = nameOf(run)
-  const place = run.gradle.taskPrefix || run.line ? '' : ` · ${run.projectName}`
+  const place = run.target.module || run.line ? '' : ` · ${run.projectName}`
   return outcome === 'success'
     ? { title: `✅ ${name}`, body: `Finished in ${durationOf(run)}${place}` }
     : { title: `❌ ${name}`, body: `Failed${failedStep(run)} (exit code ${run.exitCode}) after ${durationOf(run)}${place}` }

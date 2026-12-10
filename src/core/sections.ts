@@ -2,14 +2,14 @@
 import { savedId, shortLine } from './command-line'
 import { isFinished } from './run-status'
 import { byUse, splitKey } from './runner-state'
-import type { GradleTarget, RunEntry, SectionRow, Tool, UsageEntry, WorktreeSection } from './types'
+import type { BuildTarget, RunEntry, SectionRow, Tool, UsageEntry, WorktreeSection } from './types'
 import { expandKey, worktreeOf, type Worktree } from './worktrees'
 
 /** A build or module of a worktree, where tasks run. */
 export type SectionNode = {
   name: string
   tool: Tool
-  gradle: GradleTarget
+  target: BuildTarget
   /** Where its tasks live, for the grey text of their rows. */
   place: string
   /** A task's command, and for a saved one its name and steps; null when the node does not have it. */
@@ -75,14 +75,14 @@ export const buildSections = (input: SectionsInput): WorktreeSection[] => {
       // A command typed to run once is only known by its run.
       const found = run?.line && !savedId(script) ? null : node?.scriptOf(script)
       if (node && found) {
-        const { name, tool, gradle, place } = node
-        return { ...row, projectName: name, tool, place, ...found, gradle }
+        const { name, tool, target, place } = node
+        return { ...row, projectName: name, tool, place, ...found, target }
       }
       // A run stays listed when its module is gone from the files.
       if (!run) return null
-      const gradle = { buildId: run.gradle.buildId, taskPrefix: run.gradle.taskPrefix }
-      const place = run.line ? (run.title ? shortLine(run.line) : '') : gradle.taskPrefix ? '' : run.projectName
-      return { ...row, projectName: run.projectName, tool: run.tool, place, command: run.command, ...(run.title ? { title: run.title } : {}), gradle }
+      const { tool, target, projectName, command, title, line } = run
+      const place = line ? (title ? shortLine(line, tool) : '') : target.module ? '' : projectName
+      return { ...row, projectName, tool, place, command, ...(title ? { title } : {}), target }
     }
     const rows = (keys: Iterable<string>): SectionRow[] => [...keys].map(rowOf).filter((row): row is SectionRow => row !== null)
     const ordered = [

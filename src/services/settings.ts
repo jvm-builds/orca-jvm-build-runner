@@ -1,7 +1,8 @@
 // The plugin's settings, checked and with their defaults.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { isShellSyntax } from '../core/build-command'
 import { DAYS } from '../core/build-times'
-import { isShellSyntax } from '../core/gradle-command'
+import { scanWords } from '../core/command-line'
 import { isNotifyWhen } from '../core/run-status'
 import { isShowWhen } from '../core/status-item'
 
@@ -9,6 +10,10 @@ const clampInt = (value: unknown, min: number, max: number, fallback: number): n
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+/** How a build tool is started. `local` is its installation, `args` go with every run: written like a typed command. */
+const toolSettings = (distribution: unknown, local: unknown, args: unknown) =>
+  ({ distribution: distribution === 'local' ? 'local' : 'wrapper', local: text(local), args: scanWords(text(args)).words.map((word) => word.text) }) as const
 
 export const readSettings = async (orca: OrcaWorkerApi) => {
   const settings = await orca.settings.get()
@@ -18,9 +23,9 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     statusBar: isShowWhen(settings.showInStatusBar) ? settings.showInStatusBar : 'always',
     buildTimes: settings.trackBuildTimes === true,
     buildTimesDays: clampInt(settings.buildTimesDays, DAYS.min, DAYS.max, DAYS.normal),
-    distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
-    localGradle: text(settings.gradleLocalPath),
-    extraArgs: text(settings.gradleArgs),
+    gradle: toolSettings(settings.gradleDistribution, settings.gradleLocalPath, settings.gradleArgs),
+    maven: toolSettings(settings.mavenDistribution, settings.mavenLocalPath, settings.mavenArgs),
+    alsoMake: settings.mavenAlsoMake !== false,
     depth: clampInt(settings.scanDepth, 0, 4, 2),
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)
   } as const

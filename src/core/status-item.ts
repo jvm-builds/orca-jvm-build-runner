@@ -15,8 +15,8 @@ export type StatusItem =
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
-/** A run and where it runs, unless its Gradle path says so already. */
-const fullName = (run: RunEntry): string => (run.gradle.taskPrefix || run.line ? nameOf(run) : `${run.script} (${run.projectName})`)
+/** A run and where it runs, unless its name says so already. */
+const fullName = (run: RunEntry): string => (run.target.module || run.line ? nameOf(run) : `${run.script} (${run.projectName})`)
 
 /** The only task that runs, and its step when it has several. */
 const oneRunning = (run: RunEntry): string => {

@@ -1,12 +1,13 @@
-// What the command editor knows of a build's tasks. Gradle is never asked here: its last list answers, or the
-// list of the same build in another worktree, or the few tasks the build files name.
+// What the command editor knows of a build's tasks. No build tool is ever asked here: Maven's are in its files, and
+// for Gradle its last list answers, or the list of the same build in another worktree, or the build files.
+import type { BuildDef, GradleBuild, ModuleTasks } from '../core/build'
 import { lineError } from '../core/command-line'
-import { complete, completeLine, indexTasks, notesOn, type TaskIndex } from '../core/complete'
-import { buildNodeId, type GradleBuildDef, type ModuleTasks } from '../core/gradle'
+import { complete, completeLine, indexMaven, indexTasks, notesOn, type TaskIndex } from '../core/complete'
+import { mavenLine } from '../core/maven-words'
 import { byUse, splitKey } from '../core/runner-state'
 import type { CommandHelp, UsageEntry } from '../core/types'
 import { expandKey, shareKey, type Worktree } from '../core/worktrees'
-import type { TaskLists } from './gradle-tasks'
+import type { TaskLists } from './task-lists'
 
 type Known = { index: TaskIndex; source: CommandHelp['source'] }
 
@@ -19,39 +20,46 @@ export const createCommandHelp = (lists: TaskLists) => {
     return index
   }
 
-  const known = (build: GradleBuildDef, worktrees: readonly Worktree[]): Known => {
-    const own = lists.get(build.dir)?.tasks
-    if (own) return { index: indexOf(own), source: 'gradle' }
-    const scheme = buildNodeId('')
-    const [newest] = expandKey(shareKey(buildNodeId(build.dir), worktrees), worktrees)
-      .map((node) => lists.get(node.slice(scheme.length)))
+  const knownToGradle = (build: GradleBuild, worktrees: readonly Worktree[]): Known => {
+    const own = lists.get(build.id)?.tasks
+    if (own) return { index: indexOf(own), source: 'listed' }
+    const [newest] = expandKey(shareKey(build.id, worktrees), worktrees)
+      .map((id) => lists.get(id))
       .filter((list) => list?.tasks)
       .sort((a, b) => (b?.listedAt ?? 0) - (a?.listedAt ?? 0))
-    return newest?.tasks ? { index: indexOf(newest.tasks), source: 'other' } : { index: indexOf(build.fileTasks), source: 'files' }
+    return newest?.tasks ? { index: indexOf(newest.tasks), source: 'other' } : { index: indexOf(build.tasks), source: 'files' }
   }
 
+  const known = (build: BuildDef, module: string | null, worktrees: readonly Worktree[]): Known =>
+    build.tool === 'gradle' ? knownToGradle(build, worktrees) : { index: indexMaven(build, module), source: build.missing.length > 0 ? 'files' : 'listed' }
+
   /** The paths of the build's tasks run from the panel, most used first. */
-  const usedIn = (build: GradleBuildDef, usage: readonly UsageEntry[], worktrees: readonly Worktree[]): string[] => {
-    const node = shareKey(buildNodeId(build.dir), worktrees)
-    return [...usage]
+  const usedIn = ({ id, tool }: BuildDef, usage: readonly UsageEntry[], worktrees: readonly Worktree[]): string[] => {
+    const node = shareKey(id, worktrees)
+    const paths = [...usage]
       .sort(byUse)
       .map(({ key }) => splitKey(key))
-      .filter(({ projectPath }) => projectPath.startsWith(`${node}|:`))
-      .map(({ projectPath, script }) => `${projectPath.slice(node.length + 1)}:${script}`)
+      .flatMap(({ projectPath, script }) => {
+        const module = projectPath.startsWith(`${node}|:`) ? projectPath.slice(node.length + 1) : null
+        if (tool === 'maven') return module || projectPath === node ? script : []
+        return module ? `${module}:${script}` : []
+      })
+    return [...new Set(paths)]
   }
 
   return {
     /** Suggestions for the word at the cursor, and what to know about the rest of the line. */
-    help: (build: GradleBuildDef, module: string | null, line: string, cursor: number, usage: readonly UsageEntry[], worktrees: readonly Worktree[]): CommandHelp => {
-      const { index, source } = known(build, worktrees)
+    help: (build: BuildDef, module: string | null, line: string, cursor: number, usage: readonly UsageEntry[], worktrees: readonly Worktree[]): CommandHelp => {
+      const { index, source } = known(build, module, worktrees)
       const found = complete(index, line, cursor, module, usedIn(build, usage, worktrees))
-      return { ...found, notes: notesOn(index, line, module, source === 'gradle', found), source }
+      return { ...found, notes: notesOn(index, line, module, source === 'listed', found), source }
     },
-    /** The line as it is saved and run, or an error that says what is wrong with it. */
-    ready: (build: GradleBuildDef, module: string | null, line: string, worktrees: readonly Worktree[]): string => {
+    /** The line as it is saved and run, or an error that says what is wrong with it. `alsoMake` is the setting "Maven: Build needed modules". */
+    ready: (build: BuildDef, module: string | null, line: string, worktrees: readonly Worktree[], alsoMake: boolean): string => {
       const error = lineError(line)
       if (error) throw new Error(error)
-      return completeLine(known(build, worktrees).index, line, module)
+      const spelled = completeLine(known(build, module, worktrees).index, line, module)
+      return build.tool === 'maven' ? mavenLine(build, spelled, module, alsoMake) : spelled
     }
   }
 }

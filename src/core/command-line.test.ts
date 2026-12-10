@@ -1,15 +1,18 @@
 import { assert, test } from 'orca/testing'
 import { isTask, joinSteps, lineError, progressOf, savedId, savedScript, shortLine, stepsOf } from './command-line'
+import type { Tool } from './types'
 
 test('splits a line into steps of words; quotes keep a word together', () => {
   assert.deepEqual(stepsOf(':m:seedDB  &&:m:deploy -x test'), [[':m:seedDB'], [':m:deploy', '-x', 'test']])
   assert.deepEqual(stepsOf(`test --tests "a b && c" -Pname='x y'`), [['test', '--tests', 'a b && c', '-Pname=x y']])
   assert.deepEqual(stepsOf('./gradlew :m:a && gradlew.bat :m:b && gradle c'), [[':m:a'], [':m:b'], ['c']], 'a copied line works too')
+  assert.deepEqual(stepsOf('./mvnw clean && mvnw.cmd test && mvn -v && mvnd package'), [['clean'], ['test'], ['-v'], ['package']])
 })
 
 test('tells the tasks of a line from its options', () => {
-  const tasksIn = (line: string) => stepsOf(line).flatMap((step) => step.filter((_, i) => isTask(step, i)))
-  assert.deepEqual(tasksIn(':m:clean -x test --offline :m:war && deploy --tests Foo'), [':m:clean', ':m:war', 'deploy'])
+  const tasksIn = (line: string, tool: Tool) => stepsOf(line).flatMap((step) => step.filter((_, i) => isTask(step, i, tool)))
+  assert.deepEqual(tasksIn(':m:clean -x test --offline :m:war && deploy --tests Foo', 'gradle'), [':m:clean', ':m:war', 'deploy'])
+  assert.deepEqual(tasksIn('-pl app -am -P dev clean -T 1C -Dx=y verify -rf :app', 'maven'), ['clean', 'verify'])
 })
 
 test('says why a line cannot run', () => {
@@ -29,11 +32,13 @@ test('writes a line back so that it reads the same', () => {
 
 test('short names for rows, and the step a run is at', () => {
   const line = ':orders:seedDB && :orders:clean :orders:deployToStaging -x test'
-  assert.equal(shortLine(line), 'seedDB → clean deployToStaging')
-  assert.equal(progressOf({ line }), '1/2 seedDB')
-  assert.equal(progressOf({ line, step: 1 }), '2/2 clean deployToStaging')
-  assert.equal(progressOf({ line: ':m:seedDB' }), null)
-  assert.equal(progressOf({}), null)
+  const tool = 'gradle'
+  assert.equal(shortLine(line, tool), 'seedDB → clean deployToStaging')
+  assert.equal(progressOf({ line, tool }), '1/2 seedDB')
+  assert.equal(progressOf({ line, step: 1, tool }), '2/2 clean deployToStaging')
+  assert.equal(progressOf({ line: ':m:seedDB', tool }), null)
+  assert.equal(progressOf({ tool }), null)
+  assert.equal(shortLine('-pl app -am clean install -DskipTests && -pl app flyway:migrate', 'maven'), 'clean install → flyway:migrate')
 })
 
 test('a saved command is known by its id, which no task name looks like', () => {

@@ -5,12 +5,12 @@ import type { CommandHelp, RunInput, RunnerState, ScanResult } from './core/type
 
 export type KeyInput = { key: string }
 
-/** A Gradle command line as typed. Bare task names are those of `module` (its path without the first colon), when the editor was opened from one. */
+/** A command line as typed. Tasks that do not say where they run are those of `module`, when the editor was opened from one. */
 export type LineInput = { buildId: string; module: string | null; line: string }
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Scans the focused workspace for Gradle builds; `ViewRequest` says which module tasks to send. */
+    /** Scans the focused workspace for builds; `ViewRequest` says which module tasks to send. */
     'scripts.scan': { input: ViewRequest; output: ScanResult }
     /** Runs, pins and the sections of the Frequent and Running tabs; runs whose terminal was closed are dropped. */
     'runner.state': { output: RunnerState }
@@ -24,11 +24,11 @@ declare module 'orca' {
     'usage.clear': { output: RunnerState }
     /** The tab a panel that just loaded must show: 'frequent' when a click on the status bar opened it. */
     'panel.tab': { output: { tab: 'frequent' | null } }
-    /** Asks Gradle again for every task of a build, in the background; `gradle.changed` follows. */
-    'gradle.refresh': { input: { buildId: string }; output: { listing: boolean } }
-    /** How long the project's Gradle builds took, from Gradle's logs; null while the setting is off. */
+    /** Has Gradle list every task of a build, or Maven download the plugins that are missing, in the background; `tasks.changed` follows. */
+    'tasks.refresh': { input: { buildId: string }; output: { listing: boolean } }
+    /** How long the project's Gradle builds took, from Gradle's logs; null while the setting is off, or without a Gradle build. */
     'build.times': { output: BuildTimes | null }
-    /** What the command editor shows for the line typed so far. Gradle is not asked. */
+    /** What the command editor shows for the line typed so far. The build tool is not asked. */
     'command.help': { input: LineInput & { cursor: number }; output: CommandHelp }
     /** Runs a line that is not saved. */
     'command.run': { input: LineInput & { workspaceId: string }; output: RunnerState }
@@ -41,7 +41,7 @@ declare module 'orca' {
     'panel.show': { tab: 'frequent' }
     /** Posted to every open panel after any change to runs, pins or usage. */
     'runner.changed': RunnerState
-    /** Posted when Gradle finished (or failed) listing a build's tasks. */
-    'gradle.changed': { buildId: string }
+    /** Posted when `tasks.refresh` is done, or failed. */
+    'tasks.changed': { buildId: string }
   }
 }

@@ -1,16 +1,11 @@
-// A Gradle command line as the person types it: tasks and options, in steps separated by "&&". Each step is a
-// Gradle run of its own, started once the one before succeeded. In a single run the order is not certain:
+// A Gradle or Maven command line as the person types it: tasks and options, in steps separated by "&&". Each step
+// is a run of its own, started once the one before succeeded. In a single Gradle run the order is not certain:
 // with org.gradle.parallel, Gradle may finish the last task typed before it starts the first.
-
-/** Gradle options whose value is the next word, which is then not a task. */
-const OPTIONS_WITH_VALUE = new Set([
-  '-x', '--exclude-task', '-p', '--project-dir', '-I', '--init-script', '-g', '--gradle-user-home',
-  '-c', '--settings-file', '-b', '--build-file', '--console', '--warning-mode', '--priority', '--tests',
-  '--max-workers', '--args', '--configuration', '--dependency'
-])
+import { TOOLS } from './tools'
+import type { Tool } from './types'
 
 /** Whether a word of a step names a task: not an option, nor an option's value. */
-export const isTask = (step: readonly string[], i: number): boolean => !step[i].startsWith('-') && !(i > 0 && OPTIONS_WITH_VALUE.has(step[i - 1]))
+export const isTask = (step: readonly string[], i: number, tool: Tool): boolean => !step[i].startsWith('-') && !(i > 0 && TOOLS[tool].optionsWithValue.has(step[i - 1]))
 
 /** The `script` of a saved command is "@<id>": its name can change, what is pinned and counted cannot. */
 export const savedScript = (id: string): string => `@${id}`
@@ -50,12 +45,12 @@ export const scanWords = (line: string): { words: Word[]; steps: number; openQuo
   return { words, steps: step + 1, openQuote: quote !== '' }
 }
 
-const LAUNCHER = /^(\.[\\/])?gradlew?(\.bat)?$/
+const LAUNCHER = /^(\.[\\/])?(gradlew?(\.bat)?|mvn[wd]?(\.cmd)?)$/
 
-/** Whether a word is the "./gradlew" of a line copied from somewhere: the plugin adds its own. */
+/** Whether a word is the "./gradlew" or "mvn" of a line copied from somewhere: the plugin adds its own. */
 export const isLauncher = (step: readonly string[], i: number): boolean => i === 0 && LAUNCHER.test(step[0])
 
-/** The words of each step, without a "./gradlew" copied with them. */
+/** The words of each step, without a "./gradlew" or "mvn" copied with them. */
 export const stepsOf = (line: string): string[][] => {
   const { words, steps } = scanWords(line)
   return Array.from({ length: steps }, (_, step) => words.filter((word) => word.step === step).map((word) => word.text)).map((step) =>
@@ -79,15 +74,18 @@ export const quoteWord = (word: string): string => (word !== '' && !/[\s"']|&&/.
 
 export const joinSteps = (steps: readonly (readonly string[])[]): string => steps.map((step) => step.map(quoteWord).join(' ')).join(' && ')
 
-/** The steps by their task names only: ":orders:seedDB && :orders:clean :orders:war" gives "seedDB" and "clean war". */
-const stepNames = (line: string): string[] =>
-  stepsOf(line).map((step) => step.filter((_, i) => isTask(step, i)).map((task) => task.slice(task.lastIndexOf(':') + 1)).join(' ') || step.join(' '))
+/** Gradle's tasks go by their name without the module, Maven's goals keep their plugin: "seedDB", "flyway:migrate". */
+const shortTask = (task: string, tool: Tool): string => (tool === 'gradle' ? task.slice(task.lastIndexOf(':') + 1) : task)
+
+/** The steps by their tasks only: ":orders:seedDB && :orders:clean :orders:war" gives "seedDB" and "clean war". */
+const stepNames = (line: string, tool: Tool): string[] =>
+  stepsOf(line).map((step) => step.filter((_, i) => isTask(step, i, tool)).map((task) => shortTask(task, tool)).join(' ') || step.join(' '))
 
 /** "seedDB → deployToStaging" */
-export const shortLine = (line: string): string => stepNames(line).join(' → ')
+export const shortLine = (line: string, tool: Tool): string => stepNames(line, tool).join(' → ')
 
 /** Where a command with several steps is, or where it ended: "1/2 seedDB". Null for a single step. */
-export const progressOf = ({ line, step = 0 }: { line?: string; step?: number }): string | null => {
-  const names = line ? stepNames(line) : []
+export const progressOf = ({ line, step = 0, tool }: { line?: string; step?: number; tool: Tool }): string | null => {
+  const names = line ? stepNames(line, tool) : []
   return names.length > 1 ? `${step + 1}/${names.length} ${names[step] ?? ''}`.trim() : null
 }

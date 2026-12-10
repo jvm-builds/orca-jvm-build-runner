@@ -1,6 +1,6 @@
-// The real file system behind FsPort, for the worker (Node). Kept apart so gradle.ts stays testable.
+// The real file system behind FsPort, for the worker (Node). Kept apart so that the build finders stay testable.
 import { readdirSync, readFileSync } from 'node:fs'
-import type { FsPort } from './gradle'
+import type { FsPort } from './folders'
 
 type Folder = { dirs: string[]; files: string[]; names: Set<string> }
 
