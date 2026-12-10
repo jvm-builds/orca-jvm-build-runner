@@ -15,28 +15,28 @@ const fakeCli = (known: string) => {
   const asked: string[] = []
   const cli = async (args: string[]): Promise<CliAnswer> => {
     asked.push(args.join(' '))
-    if (args[1] === 'list') return { ok: true, result: { plugins: [{ pluginKey: 'acme.other' }, { pluginKey: known }] } }
+    if (args[1] === 'list') return { ok: true, result: { plugins: [{ pluginKey: 'other.runner', name: 'Test Runner' }, { pluginKey: known, name: 'JVM Build Runner' }] } }
     return args[2] === known ? { ok: true } : { ok: false, error: { code: 'plugin_not_found', message: 'not loaded' } }
   }
   return { asked, cli }
 }
 
 test('opens the panel; several clicks at once open it once', async () => {
-  const { asked, cli } = fakeCli('local.jvm-build-runner')
+  const { asked, cli } = fakeCli('local.runner')
   const open = createPanelOpener(cli)
   await Promise.all([open(), open(), open()])
-  assert.deepEqual(asked, ['plugin open local.jvm-build-runner --panel builds'])
+  assert.deepEqual(asked, ['plugin open local.runner --panel builds'])
   await open()
   assert.equal(asked.length, 2)
 })
 
-test('looks its key up once when the plugin is installed under another', async () => {
-  const { asked, cli } = fakeCli('acme.jvm-build-runner')
+test('looks its key up once when installed, past another plugin with the same id', async () => {
+  const { asked, cli } = fakeCli('acme.runner')
   const open = createPanelOpener(cli)
   await open()
   await open()
   assert.deepEqual(asked.map((line) => line.split(' ').slice(1, 3).join(' ')), [
-    'open local.jvm-build-runner', 'list', 'open acme.jvm-build-runner', 'open acme.jvm-build-runner'
+    'open local.runner', 'list', 'open acme.runner', 'open acme.runner'
   ])
 })
 

@@ -3,7 +3,9 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
-const PLUGIN_ID = 'jvm-build-runner'
+// Orca starts every notification with the key, `jvm-builds.runner`, so the id is short. Others may use it too: the name tells.
+const PLUGIN_ID = 'runner'
+const PLUGIN_NAME = 'JVM Build Runner'
 const PANEL_ID = 'builds'
 
 /** It takes about a second; past this, something is wrong. */
@@ -37,7 +39,10 @@ const runCli: Cli = (args) =>
     })
   })
 
-const keysOf = ({ result }: CliAnswer): string[] => ((result as { plugins?: { pluginKey: string }[] } | undefined)?.plugins ?? []).map((plugin) => plugin.pluginKey)
+/** The key this plugin is installed under, if it is. */
+const installedKey = ({ result }: CliAnswer): string | undefined =>
+  ((result as { plugins?: { pluginKey: string; name: string }[] } | undefined)?.plugins ?? [])
+    .find(({ pluginKey, name }) => pluginKey.endsWith(`.${PLUGIN_ID}`) && name === PLUGIN_NAME)?.pluginKey
 
 /** Opens the panel in Orca's sidebar, or rejects with Orca's reason. */
 export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
@@ -48,7 +53,7 @@ export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
   const openOnce = async (): Promise<void> => {
     let answer = await open()
     if (answer.error?.code === 'plugin_not_found') {
-      const installed = keysOf(await cli(['plugin', 'list'])).find((one) => one.endsWith(`.${PLUGIN_ID}`))
+      const installed = installedKey(await cli(['plugin', 'list']))
       if (installed) {
         key = installed
         answer = await open()

@@ -1,8 +1,8 @@
 {
   "manifestVersion": 2,
-  "id": "jvm-build-runner",
+  "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
