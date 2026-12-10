@@ -3,8 +3,8 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
-const PLUGIN_ID = 'workspace-script-runner'
-const PANEL_ID = 'scripts'
+const PLUGIN_ID = 'jvm-build-runner'
+const PANEL_ID = 'builds'
 
 /** It takes about a second; past this, something is wrong. */
 const TIMEOUT_MS = 15_000

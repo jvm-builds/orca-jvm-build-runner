@@ -52,7 +52,7 @@ export const createWorkspaces = (orca: OrcaWorkerApi) => {
     const [context, known] = await Promise.all([orca.host.call('workspace.readContext'), list(fresh)])
     const locals = (rows: readonly Listed[]): Worktree[] => rows.filter((row) => !row.remote)
     const id = context?.workspaceId
-    if (!context || !id) return { all: locals(known), current: null, workspace: null, notice: 'Open a workspace to see its scripts.' }
+    if (!context || !id) return { all: locals(known), current: null, workspace: null, notice: 'Open a workspace to see its builds.' }
     // Some ids embed the folder path after "::"; match by path when the id differs.
     const idPath = id.includes('::') ? clean(id.slice(id.indexOf('::') + 2)) : null
     const find = (rows: readonly Listed[]): Listed | undefined => rows.find((row) => row.id === id) ?? rows.find((row) => row.path === idPath)
@@ -74,7 +74,7 @@ export const createWorkspaces = (orca: OrcaWorkerApi) => {
         (rows) => rows.filter((row) => !row.remote),
         () => []
       ),
-    /** Whether a script runs in the focused worktree. */
+    /** Whether a task runs in the focused worktree. */
     isHere: async (target: Pick<RunEntry, 'workspaceId' | 'projectPath'>): Promise<boolean> => {
       const { all, current } = await place()
       return current !== null && ownerOf(target, all)?.path === current.path

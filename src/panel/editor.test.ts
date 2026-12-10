@@ -11,7 +11,6 @@ const HELP = { items: [INIT, { path: ':orders:seedDBs' }], more: 0, from: 0, to:
 const setup = (answers: Record<string, unknown> = {}) => {
   const calls: [string, Record<string, unknown>][] = []
   const done: RunnerState[] = []
-  let time = 1000
   const request = (async (name: string, input: Record<string, unknown>) => {
     calls.push([name, input])
     const answer = { 'command.help': HELP, ...answers }[name] as unknown
@@ -19,8 +18,8 @@ const setup = (answers: Record<string, unknown> = {}) => {
     if (value instanceof Error) throw value
     return value
   }) as never
-  const editor = createEditor(request, () => undefined, { workspaceId: () => 'ws-1', done: (runner) => void done.push(runner), now: () => time })
-  return { editor, calls, done, wait: (ms: number) => (time += ms), asked: (name: string) => calls.filter(([one]) => one === name).map(([, input]) => input) }
+  const editor = createEditor(request, () => undefined, { workspaceId: () => 'ws-1', done: (runner) => void done.push(runner) })
+  return { editor, calls, done, asked: (name: string) => calls.filter(([one]) => one === name).map(([, input]) => input) }
 }
 
 test('opening shows no suggestions; typing does, with the best one ready for Enter', async () => {
@@ -88,20 +87,10 @@ test('saving closes the editor; a refused name stays in it', async () => {
   assert.equal(refused.done.length, 0)
 })
 
-test('run once: not saved, and confirmed by a second click when the worker asks', async () => {
-  const { editor, asked, done, wait } = setup({ 'command.run': (input: { sure?: boolean }) => (input.sure ? RUNNER : { ...RUNNER, ask: true }) })
+test('run once: started, not saved', async () => {
+  const { editor, asked, done } = setup({ 'command.run': RUNNER })
   await editor.open({ ...NEW, line: ':orders:seedDB' })
   await editor.runOnce()
-  assert.equal(editor.get()?.asking, true)
-  wait(200)
-  await editor.runOnce()
-  assert.equal(asked('command.run').length, 1, 'a double click is no second thought')
-  // Another line must be asked about again.
-  await editor.type(':orders:seedDBs', 15)
-  assert.equal(editor.get()?.asking, false)
-  await editor.runOnce()
-  wait(1000)
-  await editor.runOnce()
-  assert.deepEqual(asked('command.run').map((input) => [input.line, input.sure]), [[':orders:seedDB', undefined], [':orders:seedDBs', undefined], [':orders:seedDBs', true]])
+  assert.deepEqual(asked('command.run'), [{ workspaceId: 'ws-1', buildId: '/b', module: null, line: ':orders:seedDB' }])
   assert.deepEqual([editor.get(), done, asked('command.save')], [null, [RUNNER], []])
 })

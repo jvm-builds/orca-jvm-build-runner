@@ -1,29 +1,11 @@
 import { assert, test } from 'orca/testing'
-import { argQuote, buildGradleCommand, buildTerminalCommand, getRunCommand, gradleProgram, gradleTasksCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
-
-test('builds the run command per package manager', () => {
-  assert.equal(getRunCommand('npm', 'dev'), 'npm run dev')
-  assert.equal(getRunCommand('pnpm', 'build:prod'), 'pnpm run build:prod')
-  assert.equal(getRunCommand('bun', 'test'), 'bun run test')
-  assert.equal(getRunCommand('yarn', 'dev'), 'yarn dev')
-})
+import { argQuote, buildGradleCommand, gradleProgram, gradleTasksCommand, powershellQuote, shellQuote } from './gradle-command'
 
 test('quotes paths and names that need it', () => {
   assert.equal(shellQuote('/home/me/app'), '/home/me/app')
   assert.equal(shellQuote('/home/me/my app'), "'/home/me/my app'")
   assert.equal(shellQuote("it's"), "'it'\\''s'")
-  assert.equal(buildTerminalCommand('/a b', 'pnpm', 'dev'), "cd '/a b' && pnpm run dev")
-})
-
-test('reads the packageManager field', () => {
-  assert.equal(parsePackageManagerField('pnpm@9.1.0'), 'pnpm')
-  assert.equal(parsePackageManagerField('deno@2'), null)
-  assert.equal(parsePackageManagerField(undefined), null)
-})
-
-test('builds PowerShell commands', () => {
   assert.equal(powershellQuote("C:/it's"), "'C:/it''s'")
-  assert.equal(buildTerminalCommand('C:/a b', 'npm', 'dev', 'powershell'), "Set-Location -LiteralPath 'C:/a b' -ErrorAction Stop; npm run dev")
 })
 
 test('Gradle commands: the wrapper by default, from the build folder', () => {
@@ -33,6 +15,7 @@ test('Gradle commands: the wrapper by default, from the build folder', () => {
   const parent = gradleProgram('C:/repo', 'wrapper', '', false)
   assert.equal(buildGradleCommand('C:/repo/sub', parent, ['build'], 'posix', '--offline'), 'cd C:/repo/sub && C:/repo/gradlew build --offline')
   assert.equal(buildGradleCommand('C:/repo/sub', parent, ['build'], 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub' -ErrorAction Stop; & 'C:/repo/gradlew.bat' build")
+  assert.equal(buildGradleCommand('/a b', gradleProgram('/a b', 'wrapper', '', false), ['build']), "cd '/a b' && ./gradlew build")
 })
 
 test('Gradle commands: the local installation when chosen or when there is no wrapper', () => {
@@ -70,9 +53,9 @@ test('lists tasks with the same program and extra arguments', () => {
   assert.equal(gradleTasksCommand(gradleProgram(null, 'local', '', false), true), 'gradle tasks --all --console=plain -q')
 })
 
-test('a script name cannot add commands to the line, in either shell', () => {
+test('a task name cannot add commands to the line, in either shell', () => {
   const name = "x'; calc; '"
-  assert.equal(getRunCommand('npm', name), String.raw`npm run 'x'\''; calc; '\'''`)
-  assert.equal(getRunCommand('npm', name, 'powershell'), "npm run 'x''; calc; '''")
-  assert.equal(getRunCommand('yarn', 'test:unit', 'powershell'), 'yarn test:unit')
+  assert.equal(argQuote('posix')(name), String.raw`'x'\''; calc; '\'''`)
+  assert.equal(argQuote('powershell')(name), "'x''; calc; '''")
+  assert.equal(argQuote('powershell')(':app:test'), ':app:test')
 })

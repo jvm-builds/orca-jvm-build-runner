@@ -2,8 +2,10 @@
 // modules, lists tasks from the build files (instant) or from `gradlew tasks --all` output (complete),
 // and turns a build into the panel's nodes. Never runs Gradle itself: see gradle-runner.ts.
 import { isTask, joinSteps, savedScript, stepsOf } from './command-line'
-import type { FsPort } from './scanner'
 import type { GradleBuildInfo, SavedCommand, ScriptInfo, ScriptProject } from './types'
+
+/** The files of a workspace; node-fs.ts reads the real ones. */
+export type FsPort = { readText: (path: string) => string | null; listDirs: (path: string) => string[]; listFiles?: (path: string) => string[] }
 
 const SETTINGS_FILES = ['settings.gradle.kts', 'settings.gradle'] as const
 const BUILD_FILES = ['build.gradle.kts', 'build.gradle'] as const
@@ -286,7 +288,7 @@ export const findGradleBuilds = (fs: FileFs, workspaceRoot: string, depth: numbe
   return builds.sort((a, b) => (a.relPath === '.' ? -1 : b.relPath === '.' ? 1 : a.relPath.localeCompare(b.relPath)))
 }
 
-/** Node ids: unique per build and module, never a real folder, so they never clash with package.json projects. */
+/** Node ids: unique per build and module. */
 export const buildNodeId = (buildDir: string): string => `gradle:${buildDir}`
 export const moduleNodeId = (buildDir: string, modulePath: string): string => `gradle:${buildDir}|:${modulePath}`
 
@@ -336,7 +338,7 @@ export const buildNodes = (
       name: build.name,
       path: wideId,
       relPath: build.relPath,
-      packageManager: 'gradle',
+      tool: 'gradle',
       scripts: [...saved.map((command) => toSavedScript(launcher, command)), ...wideScripts],
       gradle: { buildId: build.dir, taskPrefix: '' }
     }
@@ -349,7 +351,7 @@ export const buildNodes = (
       name: `:${path}`,
       path: id,
       relPath: relOf.get(path) ?? path.split(':').join('/'),
-      packageManager: 'gradle',
+      tool: 'gradle',
       scripts: list.map((item) => toScript(prefix, launcher, item)),
       gradle: { buildId: build.dir, taskPrefix: prefix }
     })

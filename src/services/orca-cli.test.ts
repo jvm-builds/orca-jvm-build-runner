@@ -22,21 +22,21 @@ const fakeCli = (known: string) => {
 }
 
 test('opens the panel; several clicks at once open it once', async () => {
-  const { asked, cli } = fakeCli('local.workspace-script-runner')
+  const { asked, cli } = fakeCli('local.jvm-build-runner')
   const open = createPanelOpener(cli)
   await Promise.all([open(), open(), open()])
-  assert.deepEqual(asked, ['plugin open local.workspace-script-runner --panel scripts'])
+  assert.deepEqual(asked, ['plugin open local.jvm-build-runner --panel builds'])
   await open()
   assert.equal(asked.length, 2)
 })
 
 test('looks its key up once when the plugin is installed under another', async () => {
-  const { asked, cli } = fakeCli('duknd.workspace-script-runner')
+  const { asked, cli } = fakeCli('acme.jvm-build-runner')
   const open = createPanelOpener(cli)
   await open()
   await open()
   assert.deepEqual(asked.map((line) => line.split(' ').slice(1, 3).join(' ')), [
-    'open local.workspace-script-runner', 'list', 'open duknd.workspace-script-runner', 'open duknd.workspace-script-runner'
+    'open local.jvm-build-runner', 'list', 'open acme.jvm-build-runner', 'open acme.jvm-build-runner'
   ])
 })
 

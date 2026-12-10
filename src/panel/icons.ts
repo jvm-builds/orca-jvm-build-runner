@@ -1,4 +1,4 @@
-// SVG icons copied from the VS Code extension (resources/icons), so both look the same.
+// SVG icons. Those in colour come from duknd's Workspace Script Runner.
 import type { Tool } from '../core/types'
 
 export const ICONS = {
@@ -12,7 +12,7 @@ export const ICONS = {
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
-  /** Tab icons, matching the VS Code views: list-tree, star, play-circle. */
+  /** Tab icons, next to the star: lucide's list-tree and play-circle. */
   listTree: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12h-8M21 6H8M21 18h-8M3 6v4c0 1.1.9 2 2 2h3M3 10v6c0 1.1.9 2 2 2h3"/></svg>',
   playCircle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4z"/></svg>',
   /** A worktree: lucide's git-branch. */
@@ -28,11 +28,7 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS
 
-export const PACKAGE_MANAGER_ICONS: Record<Tool, string> = {
-  npm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="2" fill="#CB3837"/> <path d="M5 17V7h7v10h-2.5V9.5H7v7.5H5zm9.5 0V7H19v10h-2.5V9.5H15v7.5h-.5z" fill="white"/> </svg>',
-  pnpm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2L2 7v10l10 5 10-5V7L12 2z" fill="#F9AD00"/> <path d="M12 2L2 7l10 5 10-5-10-5z" fill="#F9AD00"/> <path d="M12 12v10l10-5V7l-10 5z" fill="#C28000"/> <path d="M2 7l10 5v10L2 17V7z" fill="#E09500"/> </svg>',
-  yarn: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" fill="#2C8EBB"/> <path d="M12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z" fill="white"/> <circle cx="12" cy="12" r="2" fill="white"/> </svg>',
-  bun: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="4" fill="#FBF0DF"/> <path d="M6 8h4v8H6V8zm8 0h4v8h-4V8z" fill="#14151A"/> <path d="M10 10h4v4h-4v-4z" fill="#14151A"/> </svg>',
+export const TOOL_ICONS: Record<Tool, string> = {
   /** Gradle's own logo, from its documentation, in the theme's text colour. */
   gradle: '<svg viewBox="0 -11.97 90 90" fill="currentColor"><path d="M85.11,4.18a14.27,14.27,0,0,0-19.83-.34,1.38,1.38,0,0,0,0,2L67,7.6a1.36,1.36,0,0,0,1.78.12A8.18,8.18,0,0,1,79.5,20.06C68.17,31.38,53.05-.36,18.73,16a4.65,4.65,0,0,0-2,6.54l5.89,10.17a4.64,4.64,0,0,0,6.3,1.73l.14-.08-.11.08L31.53,33a60.29,60.29,0,0,0,8.22-6.13,1.44,1.44,0,0,1,1.87-.06h0a1.34,1.34,0,0,1,.06,2A61.61,61.61,0,0,1,33,35.34l-.09,0-2.61,1.46a7.34,7.34,0,0,1-3.61.94,7.45,7.45,0,0,1-6.47-3.71l-5.57-9.61C4,32-2.54,46.56,1,65a1.36,1.36,0,0,0,1.33,1.11H8.61A1.36,1.36,0,0,0,10,64.87a9.29,9.29,0,0,1,18.42,0,1.35,1.35,0,0,0,1.34,1.19H35.9a1.36,1.36,0,0,0,1.34-1.19,9.29,9.29,0,0,1,18.42,0A1.36,1.36,0,0,0,57,66.06H63.1a1.36,1.36,0,0,0,1.36-1.34c.14-8.6,2.46-18.48,9.07-23.43C96.43,24.16,90.41,9.48,85.11,4.18ZM61.76,30.05l-4.37-2.19h0a2.74,2.74,0,1,1,4.37,2.2Z"/></svg>'
 }

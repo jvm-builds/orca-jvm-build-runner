@@ -1,7 +1,7 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { BuildTimes } from './core/build-times'
 import type { ViewRequest } from './core/filter'
-import type { CommandHelp, RunAnswer, RunInput, RunnerState, ScanResult } from './core/types'
+import type { CommandHelp, RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
 
@@ -10,14 +10,14 @@ export type LineInput = { buildId: string; module: string | null; line: string }
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Scans the focused workspace for package.json scripts and Gradle builds; `ViewRequest` says which module tasks to send. */
+    /** Scans the focused workspace for Gradle builds; `ViewRequest` says which module tasks to send. */
     'scripts.scan': { input: ViewRequest; output: ScanResult }
     /** Runs, pins and the sections of the Frequent and Running tabs; runs whose terminal was closed are dropped. */
     'runner.state': { output: RunnerState }
-    /** Runs a script in a new terminal, or focuses its terminal when it already runs. Orca only goes to the terminal when the script runs in the focused worktree. */
-    'script.run': { input: RunInput; output: RunAnswer }
+    /** Runs a task in a new terminal, or focuses its terminal when it already runs. Orca only goes to the terminal when the task runs in the focused worktree. */
+    'script.run': { input: RunInput; output: RunnerState }
     'script.stop': { input: KeyInput; output: RunnerState }
-    'script.restart': { input: KeyInput & { sure?: boolean }; output: RunAnswer }
+    'script.restart': { input: KeyInput; output: RunnerState }
     'script.focus': { input: KeyInput; output: RunnerState }
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets every run count. */
@@ -31,7 +31,7 @@ declare module 'orca' {
     /** What the command editor shows for the line typed so far. Gradle is not asked. */
     'command.help': { input: LineInput & { cursor: number }; output: CommandHelp }
     /** Runs a line that is not saved. */
-    'command.run': { input: LineInput & { workspaceId: string; sure?: boolean }; output: RunAnswer }
+    'command.run': { input: LineInput & { workspaceId: string }; output: RunnerState }
     /** Saves a command, pinned when it is new, or the changes to the one with this `id`. */
     'command.save': { input: LineInput & { id?: string; name: string }; output: RunnerState }
     'command.remove': { input: { id: string }; output: RunnerState }

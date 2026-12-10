@@ -1,18 +1,18 @@
-// The Frequent and Running tabs: one section per worktree, with the scripts that matter there.
+// The Frequent and Running tabs: one section per worktree, with the tasks that matter there.
 import { savedId, shortLine } from './command-line'
 import { isFinished } from './run-status'
 import { byUse, splitKey } from './runner-state'
 import type { GradleTarget, RunEntry, SectionRow, Tool, UsageEntry, WorktreeSection } from './types'
 import { expandKey, worktreeOf, type Worktree } from './worktrees'
 
-/** A folder or Gradle node of a worktree, where scripts run. */
+/** A build or module of a worktree, where tasks run. */
 export type SectionNode = {
   name: string
-  packageManager: Tool
-  gradle?: GradleTarget
-  /** Where its scripts live, for the grey text of their rows. */
+  tool: Tool
+  gradle: GradleTarget
+  /** Where its tasks live, for the grey text of their rows. */
   place: string
-  /** A script's command, and for a saved one its name and steps; null when the node does not have it. */
+  /** A task's command, and for a saved one its name and steps; null when the node does not have it. */
   scriptOf: (script: string) => { command: string; title?: string; place?: string } | null
 }
 
@@ -28,7 +28,7 @@ export type SectionsInput = {
   /** Pins and run counts, under shared keys. */
   pins: readonly string[]
   usage: readonly UsageEntry[]
-  /** How many scripts a section lists for being run often, pinned ones excluded. */
+  /** How many tasks a section lists for being run often, pinned ones excluded. */
   limit: number
   nodesOf: (worktree: Worktree) => SectionNodes
 }
@@ -58,7 +58,7 @@ const hintOf = (one: Worktree, current: Worktree | null, shown: readonly Worktre
 
 /**
  * Each section lists what runs (newest first), the pins, the most used, then what ended and still has its
- * terminal. Pins and counts are shared, so a script shows in every worktree that has it.
+ * terminal. Pins and counts are shared, so a task shows in every worktree that has it.
  */
 export const buildSections = (input: SectionsInput): WorktreeSection[] => {
   const { worktrees, current, limit, nodesOf } = input
@@ -75,14 +75,14 @@ export const buildSections = (input: SectionsInput): WorktreeSection[] => {
       // A command typed to run once is only known by its run.
       const found = run?.line && !savedId(script) ? null : node?.scriptOf(script)
       if (node && found) {
-        const { name, packageManager, gradle, place } = node
-        return { ...row, projectName: name, packageManager, place, ...found, ...(gradle ? { gradle } : {}) }
+        const { name, tool, gradle, place } = node
+        return { ...row, projectName: name, tool, place, ...found, gradle }
       }
-      // A run stays listed when its script is gone from the files.
+      // A run stays listed when its module is gone from the files.
       if (!run) return null
-      const gradle = run.gradle && { buildId: run.gradle.buildId, taskPrefix: run.gradle.taskPrefix }
-      const place = run.line ? (run.title ? shortLine(run.line) : '') : gradle?.taskPrefix ? '' : run.projectName
-      return { ...row, projectName: run.projectName, packageManager: run.tool, place, command: run.command, ...(run.title ? { title: run.title } : {}), ...(gradle ? { gradle } : {}) }
+      const gradle = { buildId: run.gradle.buildId, taskPrefix: run.gradle.taskPrefix }
+      const place = run.line ? (run.title ? shortLine(run.line) : '') : gradle.taskPrefix ? '' : run.projectName
+      return { ...row, projectName: run.projectName, tool: run.tool, place, command: run.command, ...(run.title ? { title: run.title } : {}), gradle }
     }
     const rows = (keys: Iterable<string>): SectionRow[] => [...keys].map(rowOf).filter((row): row is SectionRow => row !== null)
     const ordered = [

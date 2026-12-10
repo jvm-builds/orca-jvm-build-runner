@@ -34,7 +34,7 @@ test('formats durations', () => {
 })
 
 const run = (exitCode?: number): RunEntry => ({
-  id: 'a1', key: 'k', projectPath: 'p', projectName: ':orders', script: 'deployToStaging', tool: 'gradle',
+  id: 'a1', key: 'k', projectPath: 'p', projectName: 'shop', script: 'deployToStaging', tool: 'gradle', gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null },
   terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, ...(exitCode === undefined ? {} : { finishedAt: 133_000, exitCode })
 })
 
@@ -61,8 +61,8 @@ test('a command of several steps goes by its name, and says which step failed', 
 })
 
 test('notifies per setting, never for a stopped run', () => {
-  assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployToStaging', body: 'Finished in 2m 13s · :orders' })
-  assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployToStaging', body: 'Failed (exit code 1) after 2m 13s · :orders' })
+  assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployToStaging', body: 'Finished in 2m 13s · shop' })
+  assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployToStaging', body: 'Failed (exit code 1) after 2m 13s · shop' })
   assert.equal(finishNotice(run(0), 'failures'), null)
   assert.equal(finishNotice(run(1), 'never'), null)
   assert.equal(finishNotice(run(130), 'always'), null)

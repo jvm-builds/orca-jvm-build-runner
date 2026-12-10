@@ -63,9 +63,6 @@ export const stepsOf = (line: string): string[][] => {
   )
 }
 
-/** Every task a line runs, as typed. */
-export const tasksIn = (line: string): string[] => stepsOf(line).flatMap((step) => step.filter((_, i) => isTask(step, i)))
-
 /** Why a line cannot run, or null. */
 export const lineError = (line: string): string | null => {
   const { words, openQuote } = scanWords(line)

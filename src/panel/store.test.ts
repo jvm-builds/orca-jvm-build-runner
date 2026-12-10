@@ -2,16 +2,17 @@ import { assert, test } from 'orca/testing'
 import type { RunnerState, ScanResult } from '../core/types'
 import { createStore, type PanelState } from './store'
 
+const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
   builds: [],
-  projects: [{ name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }] }]
+  projects: [{ name: ':web', path: WEB, relPath: 'web', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:' }, scripts: [{ name: 'dev', command: 'gradlew :web:dev' }] }]
 }
 const EMPTY: RunnerState = { runs: [], pins: [], sections: [] }
 const RUNNING: RunnerState = {
   ...EMPTY,
-  runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
+  runs: [{ id: 'run00001', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:', wrapperDir: '/repo' }, key: `${WEB}::dev`, projectPath: WEB, projectName: ':web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
 }
 
 /** A fake worker bridge that records requests. */
@@ -36,18 +37,18 @@ test('refresh loads the scan and runner state', async () => {
   assert.ok(seen.length > 0)
 })
 
-test('row click runs an idle script and focuses a running one', async () => {
+test('row click runs an idle task and focuses a running one', async () => {
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY, 'script.run': RUNNING, 'script.focus': RUNNING })
   const store = createStore(request, () => {})
   await store.refresh()
-  await store.activate('/repo/web::dev', '/repo/web', 'dev')
-  assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm', script: 'dev' }])
-  await store.activate('/repo/web::dev', '/repo/web', 'dev')
-  assert.deepEqual(calls.at(-1), ['script.focus', { key: '/repo/web::dev' }])
+  await store.activate(`${WEB}::dev`, WEB, 'dev')
+  assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: WEB, projectName: ':web', tool: 'gradle', script: 'dev', gradle: { buildId: '/repo', taskPrefix: ':web:' } }])
+  await store.activate(`${WEB}::dev`, WEB, 'dev')
+  assert.deepEqual(calls.at(-1), ['script.focus', { key: `${WEB}::dev` }])
 })
 
 test('a section row runs in the worktree it is listed under', async () => {
-  const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', packageManager: 'gradle' as const, gradle: { buildId: '/fix', taskPrefix: ':app:' }, script: 'deploy' }
+  const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', tool: 'gradle' as const, gradle: { buildId: '/fix', taskPrefix: ':app:' }, script: 'deploy' }
   const shown = { ...row, command: 'gradlew :app:deploy', place: '', count: 2, pinned: true }
   const listed: RunnerState = { ...EMPTY, sections: [{ name: 'fix', path: '/fix', hint: '', current: false, rows: [shown] }] }
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': listed, 'script.run': listed })
@@ -61,33 +62,6 @@ test('a section row runs in the worktree it is listed under', async () => {
   assert.equal(calls.length, before)
 })
 
-test('a run that must be confirmed waits for a second click, which a double click is not', async () => {
-  const answers: Record<string, unknown> = { 'scripts.scan': SCAN, 'runner.state': EMPTY, 'script.run': { ...EMPTY, ask: true } }
-  const { calls, request } = fakeBridge(answers)
-  let now = 1000
-  const store = createStore(request, () => {}, () => now)
-  await store.refresh()
-  const runs = () => calls.filter(([name]) => name === 'script.run').map(([, input]) => (input as { sure?: boolean }).sure)
-  await store.run('/repo/web', 'dev')
-  assert.equal(store.get().asking, '/repo/web::dev')
-  now += 200
-  await store.run('/repo/web', 'dev')
-  assert.deepEqual(runs(), [undefined])
-  now += 1000
-  answers['script.run'] = RUNNING
-  await store.run('/repo/web', 'dev')
-  assert.deepEqual(runs(), [undefined, true])
-  assert.equal(store.get().asking, null)
-  assert.deepEqual(store.get().runner, RUNNING)
-  // A restart asks the same way.
-  answers['script.restart'] = { ...RUNNING, ask: true }
-  await store.restart('/repo/web::dev')
-  now += 1000
-  answers['script.restart'] = RUNNING
-  await store.restart('/repo/web::dev')
-  assert.deepEqual(calls.filter(([name]) => name === 'script.restart').map(([, input]) => input), [{ key: '/repo/web::dev' }, { key: '/repo/web::dev', sure: true }])
-})
-
 test('a saved command is deleted by the second click; a click elsewhere starts over', async () => {
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY, 'command.remove': EMPTY, 'script.run': EMPTY })
   let now = 1000
@@ -95,15 +69,18 @@ test('a saved command is deleted by the second click; a click elsewhere starts o
   await store.refresh()
   const removals = () => calls.filter(([name]) => name === 'command.remove').length
   await store.removeCommand('reset0001')
-  assert.equal(store.get().asking, 'remove:reset0001')
+  assert.equal(store.get().asking, 'reset0001')
   now += 1000
-  await store.run('/repo/web', 'dev')
+  await store.run(WEB, 'dev')
   assert.equal(store.get().asking, null)
   await store.removeCommand('reset0001')
   assert.equal(removals(), 0)
+  now += 200
+  await store.removeCommand('reset0001')
+  assert.equal(removals(), 0, 'a double click is no second thought')
   now += 1000
   await store.removeCommand('reset0001')
-  assert.equal(removals(), 1)
+  assert.deepEqual([removals(), store.get().asking], [1, null])
   assert.equal(calls.at(-1)?.[0], 'runner.state', 'the list is read again')
 })
 

@@ -1,4 +1,4 @@
-// Pins and run counts belong to a project, not to one of its worktrees: a script pinned in one shows in
+// Pins and run counts belong to a project, not to one of its worktrees: a task pinned in one shows in
 // all of them, new ones included. They are stored under shared keys, where the worktree's folder is
 // replaced by its project: "gradle:C:/ws/master/build|:app::test" becomes "gradle:{<project>}/build|:app::test".
 

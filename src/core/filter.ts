@@ -8,7 +8,7 @@ export const MAX_MODULE_ROWS = 3000
 
 const matches = (needle: string, ...values: string[]): boolean => values.some((v) => v.toLowerCase().includes(needle))
 
-/** Projects with only the scripts that match the search (name, command, task group or project). */
+/** Projects with only the tasks that match the search (name, command, group or project). */
 export const filterProjects = (projects: readonly ScriptProject[], query: string): ScriptProject[] => {
   const needle = query.trim().toLowerCase()
   if (!needle) return [...projects]
@@ -22,7 +22,7 @@ export const filterProjects = (projects: readonly ScriptProject[], query: string
     .filter((project) => project.scripts.length > 0)
 }
 
-const isModule = (project: ScriptProject): boolean => Boolean(project.gradle?.taskPrefix)
+const isModule = (project: ScriptProject): boolean => project.gradle.taskPrefix !== ''
 
 export type ViewRequest = {
   /** Gradle module nodes shown open in the panel: they get every task. */
@@ -34,8 +34,7 @@ export type ViewRequest = {
 }
 
 /**
- * What one scan answer carries. package.json projects and build-wide Gradle nodes go whole. Gradle
- * modules carry `taskCount` and only: every task when open, the matching ones while searching, else none.
+ * What one scan answer carries. Build-wide nodes go whole. Modules carry `taskCount` and only: every task when open, the matching ones while searching, else none.
  * Past MAX_MODULE_ROWS rows, the rest is left out and `truncated` is set.
  */
 export const trimForPanel = (projects: readonly ScriptProject[], view: ViewRequest): { projects: ScriptProject[]; truncated: boolean } => {

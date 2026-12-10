@@ -1,18 +1,18 @@
 {
   "manifestVersion": 2,
-  "id": "workspace-script-runner",
-  "name": "Workspace Script Runner",
-  "version": "0.8.2",
-  "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
+  "id": "jvm-build-runner",
+  "name": "JVM Build Runner",
+  "version": "0.1.0",
+  "description": "For Gradle and Java projects: find and run the Gradle tasks of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
-    "alt": "Workspace Script Runner for Orca: the sidebar panel listing the scripts of a pnpm monorepo"
+    "alt": "JVM Build Runner for Orca, for Gradle and Java projects: the sidebar panel with the builds, modules and tasks of a project"
   },
   "screenshots": [
     {
       "path": "resources/screenshot.png",
       "alt": "The All, Frequent and Running tabs side by side",
-      "caption": "All scripts by project, frequent and pinned scripts, and running scripts with focus, restart and stop.",
+      "caption": "Every build with its modules and tasks, the frequent ones by worktree, and what runs, with restart and stop.",
       "theme": "dark"
     }
   ],
@@ -25,10 +25,10 @@
   "contributes": {
     "panels": [
       {
-        "id": "scripts",
-        "title": "Workspace Scripts",
+        "id": "builds",
+        "title": "JVM Builds",
         "icon": {
-          "path": "M4.5 6L4.5 18L15.3 12Z M6.9 9L8.5 10.4L6.9 11.8 M9.2 12L11 12 M15 10.8L16.6 6.6 M15.3 12L18.2 12 M14.6 13.2L15.2 17.2 M15 3.4h3.2v3.2H15Z M18.4 10.4h3.2v3.2h-3.2Z M13.6 17.2h3.2v3.2h-3.2Z",
+          "path": "M4.5 3v12.5a2.5 2.5 0 0 0 2.5 2.5h6 M4.5 7h7.5 M12 4.5h6.5v5H12Z M13 13.5v8l7-4Z",
           "mode": "stroke"
         },
         "entry": "src/panel/index.html",
@@ -39,46 +39,18 @@
     "commands": [
       {
         "id": "show-frequent",
-        "title": "Show frequent scripts"
+        "title": "Show frequent tasks"
       }
     ],
     "statusBarItems": [
       {
         "id": "runs",
         "icon": "play",
-        "tooltip": "Frequent scripts",
+        "tooltip": "Frequent tasks",
         "command": "show-frequent"
       }
     ],
     "settings": [
-      {
-        "key": "defaultPackageManager",
-        "title": "JS: Default package manager",
-        "description": "Runs package.json scripts when neither a packageManager field nor a lock file says which one to use.",
-        "type": "string",
-        "default": "auto",
-        "enum": [
-          "auto",
-          "npm",
-          "yarn",
-          "pnpm",
-          "bun"
-        ],
-        "enumLabels": [
-          "Auto (npm)",
-          "npm",
-          "yarn",
-          "pnpm",
-          "bun"
-        ]
-      },
-      {
-        "key": "scanGradle",
-        "title": "Gradle: List builds",
-        "description": "List Gradle builds (settings.gradle or build.gradle), their modules and tasks.",
-        "type": "boolean",
-        "default": true
-      },
       {
         "key": "gradleDistribution",
         "title": "Gradle: Distribution",
@@ -141,8 +113,8 @@
       },
       {
         "key": "notifyOnFinish",
-        "title": "General: Notify when a script finishes",
-        "description": "Shows a desktop notification when a script or Gradle task started from the panel ends.",
+        "title": "General: Notify when a task finishes",
+        "description": "Shows a desktop notification when a task started from the panel ends.",
         "type": "string",
         "default": "always",
         "enum": [
@@ -157,16 +129,9 @@
         ]
       },
       {
-        "key": "askBeforeRunning",
-        "title": "General: Ask before running",
-        "description": "Tasks and scripts that need a second click to start, separated by commas; * stands for any text. Also asked for a saved command that contains one. Empty: never ask.",
-        "type": "string",
-        "default": "seedDB*"
-      },
-      {
         "key": "showInStatusBar",
         "title": "General: Show in status bar",
-        "description": "The status bar item says which scripts run; a click on it opens the Frequent tab.",
+        "description": "The status bar item says which tasks run; a click on it opens the Frequent tab.",
         "type": "string",
         "default": "always",
         "enum": [
@@ -176,14 +141,14 @@
         ],
         "enumLabels": [
           "Always",
-          "Only while a script runs",
+          "Only while a task runs",
           "Never"
         ]
       },
       {
         "key": "scanDepth",
         "title": "General: Folder scan depth",
-        "description": "How many folder levels below the workspace root are searched for package.json files and Gradle builds (0 = root only).",
+        "description": "How many folder levels below the workspace root are searched for Gradle builds (0 = root only).",
         "type": "integer",
         "default": 2,
         "minimum": 0,
@@ -192,7 +157,7 @@
       {
         "key": "frequentlyRunCount",
         "title": "General: Frequently run count",
-        "description": "Scripts shown in the Frequent tab, pinned ones excluded.",
+        "description": "Tasks shown in the Frequent tab, pinned ones excluded.",
         "type": "integer",
         "default": 5,
         "minimum": 0,

@@ -1,6 +1,6 @@
-// The real file system behind FsPort, for the worker (Node). Kept apart so the scanners stay testable.
+// The real file system behind FsPort, for the worker (Node). Kept apart so gradle.ts stays testable.
 import { readdirSync, readFileSync } from 'node:fs'
-import type { FsPort } from './scanner'
+import type { FsPort } from './gradle'
 
 type Folder = { dirs: string[]; files: string[]; names: Set<string> }
 
@@ -42,7 +42,7 @@ export const scanFs = (): FsPort => {
       let text = texts.get(path)
       if (text === undefined) {
         const cut = path.lastIndexOf('/')
-        // "/package.json" and "C:/package.json": the root keeps its slash.
+        // "/gradlew" and "C:/gradlew": the root keeps its slash.
         const dir = cut <= 0 ? '/' : path.slice(0, cut).endsWith(':') ? path.slice(0, cut + 1) : path.slice(0, cut)
         texts.set(path, (text = folder(dir).names.has(path.slice(cut + 1)) ? read(path) : null))
       }

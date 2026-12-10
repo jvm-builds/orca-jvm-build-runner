@@ -1,4 +1,4 @@
-// The HTML both views are made of. Every value from package.json, Gradle and Orca goes through esc().
+// The HTML both views are made of. Every value from Gradle and Orca goes through esc().
 import { durationOf, outcomeOf } from '../core/run-status'
 import type { RunEntry } from '../core/types'
 import { ICONS, type IconName } from './icons'
@@ -9,8 +9,8 @@ export const esc = (value: string): string =>
 export const iconButton = (icon: IconName, action: string, label: string, data: string, extra = ''): string =>
   `<button class="c-row_btn ${extra}" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
 
-/** A button that starts something. While a second click is waited for, it says so in words. */
-export const askButton = (icon: IconName, action: string, label: string, data: string, asking: boolean, question = 'Run?'): string =>
+/** A button that needs a second click. While it waits for that, it says so in words. */
+export const askButton = (icon: IconName, action: string, label: string, data: string, asking: boolean, question: string): string =>
   asking
     ? `<button class="c-ask_btn" data-action="${action}" ${data} title="Click again: ${esc(label)}" aria-label="${esc(`${question} Click again: ${label}`)}">${question}</button>`
     : iconButton(icon, action, label, data)

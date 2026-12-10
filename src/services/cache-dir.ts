@@ -5,14 +5,14 @@ import { homedir } from 'node:os'
 
 const slashes = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
 
-/** `ORCA_SCRIPT_RUNNER_DIR` overrides it (the tests use that). */
+/** `JVM_BUILD_RUNNER_DIR` overrides it (the tests use that). */
 export const cacheDir = (): string => {
   const { env, platform } = process
-  if (env.ORCA_SCRIPT_RUNNER_DIR) return slashes(env.ORCA_SCRIPT_RUNNER_DIR)
+  if (env.JVM_BUILD_RUNNER_DIR) return slashes(env.JVM_BUILD_RUNNER_DIR)
   const home = homedir()
   const base =
     platform === 'win32' ? env.LOCALAPPDATA || `${home}/AppData/Local` : platform === 'darwin' ? `${home}/Library/Caches` : env.XDG_CACHE_HOME || `${home}/.cache`
-  return `${slashes(base)}/orca-script-runner`
+  return `${slashes(base)}/orca-jvm-build-runner`
 }
 
 export const ensureDir = (dir: string): void => {

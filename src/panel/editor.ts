@@ -3,7 +3,7 @@
 import type { PluginBridgeApi } from 'orca/host'
 import { insertTask } from '../core/complete'
 import type { CommandHelp, RunnerState } from '../core/types'
-import { DOUBLE_CLICK_MS, messageOf } from './store'
+import { messageOf } from './store'
 
 export type EditorTarget = {
   /** The group the editor shows under. */
@@ -24,26 +24,22 @@ export type EditorState = EditorTarget & {
   /** Where the cursor must go: set when a suggestion was put in. */
   cursor: number | null
   error: string | null
-  /** The line has a task to confirm: the next click on Run once does run it. */
-  asking: boolean
 }
 
 type Options = {
   workspaceId: () => string | undefined
   /** Something was saved or started: here is the state after it. */
   done: (runner: RunnerState) => void
-  now?: () => number
 }
 
 export type Editor = ReturnType<typeof createEditor>
 
-export const createEditor = (request: PluginBridgeApi['request'], onChange: (state: EditorState | null) => void, { workspaceId, done, now = Date.now }: Options) => {
+export const createEditor = (request: PluginBridgeApi['request'], onChange: (state: EditorState | null) => void, { workspaceId, done }: Options) => {
   let state: EditorState | null = null
   /** Only the answer for the newest text counts. */
   let asked = 0
   /** Saving or starting: a second Enter must not do it twice. */
   let busy = false
-  let confirmAt = 0
 
   const set = (next: Partial<EditorState>): void => {
     if (!state) return
@@ -90,14 +86,14 @@ export const createEditor = (request: PluginBridgeApi['request'], onChange: (sta
   return {
     get: (): EditorState | null => state,
     open: (target: EditorTarget): Promise<void> => {
-      state = { ...target, help: null, active: -1, cursor: null, error: null, asking: false }
+      state = { ...target, help: null, active: -1, cursor: null, error: null }
       onChange(state)
       return askHelp(-1, true)
     },
     close,
     setName: (name: string): void => set({ name, error: null }),
     type: (line: string, cursor: number): Promise<void> => {
-      set({ line, cursor: null, error: null, asking: false })
+      set({ line, cursor: null, error: null })
       return askHelp(cursor)
     },
     /** Suggestions for where the cursor is, without typing. */
@@ -117,7 +113,7 @@ export const createEditor = (request: PluginBridgeApi['request'], onChange: (sta
       const path = state?.help?.items[index]?.path
       if (!state?.help || !path) return
       const { line, cursor } = insertTask(state.line, state.help, path)
-      set({ line, cursor, help: { ...state.help, items: [], more: 0 }, active: -1, error: null, asking: false })
+      set({ line, cursor, help: { ...state.help, items: [], more: 0 }, active: -1, error: null })
       await askHelp(cursor, true)
     },
     save: (): Promise<void> =>
@@ -130,13 +126,8 @@ export const createEditor = (request: PluginBridgeApi['request'], onChange: (sta
       attempt(async () => {
         const workspace = workspaceId()
         if (!state || !workspace) return null
-        const { buildId, module, line, asking } = state
-        if (asking && now() - confirmAt < DOUBLE_CLICK_MS) return null
-        const { ask, ...runner } = await request('command.run', { workspaceId: workspace, buildId, module, line, ...(asking ? { sure: true } : {}) })
-        if (!ask) return runner
-        confirmAt = now()
-        set({ asking: true, error: null })
-        return null
+        const { buildId, module, line } = state
+        return request('command.run', { workspaceId: workspace, buildId, module, line })
       })
   }
 }

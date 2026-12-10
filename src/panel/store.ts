@@ -2,8 +2,7 @@
 import type { PluginBridgeApi } from 'orca/host'
 import type { BuildTimes } from '../core/build-times'
 import type { ViewRequest } from '../core/filter'
-import { scriptKey } from '../core/runner-state'
-import type { RunAnswer, RunnerState, ScanResult, ScriptProject } from '../core/types'
+import type { RunnerState, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running'
 
@@ -14,11 +13,11 @@ export type PanelState = {
   loading: boolean
   query: string
   tab: ViewTab
-  /** Groups the person opened or closed: each flips its default (JS projects open, Gradle modules closed). */
+  /** Groups the person opened or closed: each flips its default (small builds open, modules closed). */
   collapsed: string[]
   /** The Gradle node the command editor shows under, or null. */
   editorAt: string | null
-  /** What waits for a second click: a run's key, or "remove:<id>" for a saved command. */
+  /** The saved command whose delete button waits for a second click. */
   asking: string | null
   /** How long builds took, or null while the setting is off. */
   times: BuildTimes | null
@@ -29,10 +28,7 @@ export type PanelState = {
 const ASK_MS = 4000
 
 /** A double click is no second thought. */
-export const DOUBLE_CLICK_MS = 500
-
-/** What identifies the delete button of a saved command among what can be asked. */
-export const removalOf = (id: string): string => `remove:${id}`
+const DOUBLE_CLICK_MS = 500
 
 type Request = PluginBridgeApi['request']
 
@@ -67,8 +63,6 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     }
   }
 
-  const mutate = (task: () => Promise<RunnerState>) => guard(async () => ({ runner: await task() }))
-
   let askedAt = 0
   let giveUp: ReturnType<typeof setTimeout> | undefined
   const ask = (asking: string | null): void => {
@@ -78,16 +72,9 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     patch({ asking })
   }
 
-  /** A click that may take a second one: `act` is told whether this is the second, and answers `ask` to wait for it. */
-  const twice = async (id: string, act: (sure: boolean) => Promise<RunAnswer>): Promise<void> => {
-    const sure = state.asking === id
-    if (sure && now() - askedAt < DOUBLE_CLICK_MS) return
+  const mutate = (task: () => Promise<RunnerState>): Promise<void> => {
     if (state.asking) ask(null)
-    await guard(async () => {
-      const { ask: again, ...runner } = await act(sure)
-      if (again) ask(id)
-      return { runner }
-    })
+    return guard(async () => ({ runner: await task() }))
   }
 
   const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
@@ -133,16 +120,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     const workspace = state.scan?.workspace
     const project = findProject(projectPath)
     if (!workspace || !project) return Promise.resolve()
-    return twice(scriptKey(projectPath, script), (sure) =>
-      request('script.run', {
-        workspaceId: workspace.id,
-        projectPath,
-        projectName: project.name,
-        packageManager: project.packageManager,
-        script,
-        ...(project.gradle ? { gradle: project.gradle } : {}),
-        ...(sure ? { sure } : {})
-      })
+    return mutate(() =>
+      request('script.run', { workspaceId: workspace.id, projectPath, projectName: project.name, tool: project.tool, script, gradle: project.gradle })
     )
   }
 
@@ -158,16 +137,14 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     runRow: async (key: string): Promise<void> => {
       const row = state.runner.sections.flatMap((section) => section.rows).find((one) => one.key === key)
       if (!row) return
-      const { workspaceId, projectPath, projectName, packageManager, script, gradle } = row
-      await twice(key, (sure) =>
-        request('script.run', { workspaceId, projectPath, projectName, packageManager, script, ...(gradle ? { gradle } : {}), ...(sure ? { sure } : {}) })
-      )
+      const { workspaceId, projectPath, projectName, tool, script, gradle } = row
+      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, tool, script, gradle }))
     },
-    /** Row click in the All tab: focus the terminal of a running script, run an idle or finished one. */
+    /** Row click in the All tab: focus the terminal of a running task, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>
       runningKey(key) ? mutate(() => request('script.focus', { key })) : run(projectPath, script),
     stop: (key: string) => mutate(() => request('script.stop', { key })),
-    restart: (key: string) => twice(key, (sure) => request('script.restart', { key, ...(sure ? { sure } : {}) })),
+    restart: (key: string) => mutate(() => request('script.restart', { key })),
     focus: (key: string) => mutate(() => request('script.focus', { key })),
     pin: (key: string, pinned: boolean) => mutate(() => request('script.pin', { key, pinned })),
     clearUsage: () => mutate(() => request('usage.clear')),
@@ -193,13 +170,10 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     showEditor: (editorAt: string | null) => patch({ editorAt }),
     /** Deletes a saved command, on the second click. */
     removeCommand: async (id: string): Promise<void> => {
-      let removed = false
-      await twice(removalOf(id), async (sure) => {
-        if (!sure) return { ...state.runner, ask: true }
-        removed = true
-        return request('command.remove', { id })
-      })
-      if (removed) await refresh()
+      if (state.asking !== id) return ask(id)
+      if (now() - askedAt < DOUBLE_CLICK_MS) return
+      await mutate(() => request('command.remove', { id }))
+      await refresh()
     },
     /** Asks Gradle for a build's tasks again; the panel rescans now (Loading…) and when Gradle is done. */
     refreshGradle: async (buildId: string): Promise<void> => {

@@ -10,8 +10,8 @@ const asList = <T>(raw: unknown): T[] => (Array.isArray(raw) ? raw : [])
 export type Favorites = ReturnType<typeof createFavorites>
 
 /**
- * Every change first brings what is stored under shared keys. That is how pins and counts of older
- * versions, or of a worktree Orca did not list at the time, join those of their project.
+ * Every change first brings what is stored under shared keys. That is how pins and counts of a worktree
+ * Orca did not list at the time join those of their project.
  */
 export const createFavorites = (orca: OrcaWorkerApi, worktrees: () => Promise<Worktree[]>) => {
   const pins = createCell<string[]>(orca, 'pins', asList)
@@ -33,7 +33,7 @@ export const createFavorites = (orca: OrcaWorkerApi, worktrees: () => Promise<Wo
       const [pinned, used] = await Promise.all([changePins((list) => list).catch(pins.get), changeUsage((list) => list).catch(usage.get)])
       return { pins: pinned, usage: used }
     },
-    /** These take the key of a script in any worktree. */
+    /** These take the key of a task in any worktree. */
     pin: (key: string, pinned: boolean) => changePins((list, shared) => togglePin(list, shared(key), pinned)),
     count: (key: string, now: number) => changeUsage((list, shared) => recordUsage(list, shared(key), now)),
     forget: async (key: string): Promise<void> => {

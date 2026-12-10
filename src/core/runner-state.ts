@@ -4,7 +4,7 @@ import { shareKey, type Worktree } from './worktrees'
 
 export const scriptKey = (projectPath: string, script: string): string => `${projectPath}::${script}`
 
-/** The node and the script of a key; a script name may hold "::" itself, a folder does not. */
+/** The node and the script of a key; a task name may hold "::" itself, a folder does not. */
 export const splitKey = (key: string): { projectPath: string; script: string } => {
   const at = key.indexOf('::')
   return at < 0 ? { projectPath: key, script: '' } : { projectPath: key.slice(0, at), script: key.slice(at + 2) }
@@ -21,13 +21,13 @@ export const togglePin = (pins: readonly string[], key: string, pinned: boolean)
   return pinned ? [...rest, key] : rest
 }
 
-/** Pins under shared keys: a script pinned in several worktrees, as versions before 0.6 kept it, is one pin. */
+/** Pins under shared keys: a task pinned in several worktrees is one pin. */
 export const sharePins = (pins: string[], worktrees: readonly Worktree[]): string[] => {
   const shared = pins.map((key) => shareKey(key, worktrees))
   return shared.every((key, i) => key === pins[i]) ? pins : [...new Set(shared)]
 }
 
-/** Run counts under shared keys; those of one script in several worktrees add up. */
+/** Run counts under shared keys; those of one task in several worktrees add up. */
 export const shareUsage = (usage: UsageEntry[], worktrees: readonly Worktree[]): UsageEntry[] => {
   const keys = usage.map((entry) => shareKey(entry.key, worktrees))
   if (keys.every((key, i) => key === usage[i].key)) return usage

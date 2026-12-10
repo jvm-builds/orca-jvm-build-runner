@@ -1,7 +1,0 @@
-{
-  "name": "api",
-  "packageManager": "bun@1.1.0",
-  "scripts": {
-    "start": "bun src/index.ts"
-  }
-}

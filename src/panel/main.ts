@@ -66,12 +66,12 @@ const openEditor = (el: HTMLElement): void => {
   const saved = owner && owner.scripts.find((script) => script.saved?.id === id)?.saved
   // The editor has its place in the All tab.
   if (saved && store.get().tab !== 'all') show('all')
-  if (owner && owner.gradle && saved) void editor.open({ node: owner.path, buildId: owner.gradle.buildId, module: null, ...saved })
+  if (owner && saved) void editor.open({ node: owner.path, buildId: owner.gradle.buildId, module: null, ...saved })
   else if (!id) void editor.open({ node, buildId, module, name: '', line: '' })
   editorBox.start()
 }
 
-// First paint shows the tabs and "Scanning scripts…" before the worker answers.
+// First paint shows the tabs and "Looking for builds…" before the worker answers.
 paint(store.get())
 
 /** Builds end outside the panel too: their time is asked for whenever the tab that shows it is looked at. */

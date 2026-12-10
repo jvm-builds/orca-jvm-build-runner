@@ -13,7 +13,7 @@ const FORM = `
   <div class="c-editor_notes"></div>
   <div class="c-editor_actions">
     <button class="c-btn is-primary" data-action="editor-save" title="Enter">Save</button>
-    <button class="c-btn" data-action="editor-run"></button>
+    <button class="c-btn" data-action="editor-run" title="Runs the command without saving it">Run once</button>
     <button class="c-btn is-plain" data-action="editor-close">Cancel</button>
   </div>`
 
@@ -49,7 +49,6 @@ export const createEditorBox = (editor: Editor) => {
   const line = part<HTMLTextAreaElement>('[name="line"]')
   const list = part<HTMLElement>('.c-editor_list')
   const notes = part<HTMLElement>('.c-editor_notes')
-  const run = part<HTMLButtonElement>('[data-action="editor-run"]')
 
   name.addEventListener('input', () => editor.setName(name.value))
   line.addEventListener('input', () => void editor.type(line.value, line.selectionStart))
@@ -90,9 +89,6 @@ export const createEditorBox = (editor: Editor) => {
       if (state.active >= 0) line.setAttribute('aria-activedescendant', `editor-item-${state.active}`)
       else line.removeAttribute('aria-activedescendant')
       notes.innerHTML = notesHtml(state)
-      run.textContent = state.asking ? 'Run?' : 'Run once'
-      run.title = state.asking ? 'Click again to run it' : 'Runs the command without saving it'
-      run.classList.toggle('is-asking', state.asking)
     },
     /** The list was painted again: puts the editor back where it was, with its focus and cursor. */
     restore: (slot: Element | null, focused: Element | null, selection: [number, number] | null): void => {

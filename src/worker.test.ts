@@ -8,16 +8,17 @@ import { ensureDir } from './services/cache-dir'
 import * as main from './worker'
 
 /** The plugin's cache folder, for these tests only. */
-const CACHE = `${tmpdir().replace(/\\/g, '/')}/orca-script-runner-test-${Date.now().toString(36)}`
-process.env.ORCA_SCRIPT_RUNNER_DIR = CACHE
+const CACHE = `${tmpdir().replace(/\\/g, '/')}/orca-jvm-build-runner-test-${Date.now().toString(36)}`
+process.env.JVM_BUILD_RUNNER_DIR = CACHE
 /** Where Gradle's logs are looked for: never the real ones. */
 process.env.GRADLE_USER_HOME = `${CACHE}/gradle-home`
 
 /** A fixture folder as a file path; drops the leading slash of '/C:/...' on Windows. */
 const fixture = (name: string): string =>
   decodeURIComponent(new URL(`./fixtures/${name}`, import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')
-const ROOT = fixture('monorepo')
-const GRADLE_ROOT = fixture('gradle')
+/** Three builds: shop with its modules app and lib, tools with cli, and stray. */
+const ROOT = fixture('gradle')
+const SHOP = `${ROOT}/shop`
 
 /** The plugin, with a fake in place of the command that opens its panel in the real Orca. */
 const pluginWith = (openPanel: () => Promise<void>) => ({ default: main.activateWith(openPanel), deactivate: main.deactivate })
@@ -28,8 +29,8 @@ const workspaceHost = (hostId: string, storage: Record<string, JsonValue> = {}, 
     storage,
     settings,
     results: {
-      'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'monorepo', terminals: [] },
-      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'monorepo', path, branch: 'main', hostId }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'demo', terminals: [] },
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'demo', path, branch: 'main', hostId }], truncated: false },
       'terminal.create': { terminalId: 'term-9' },
       'terminal.list': { terminals: [{ id: 'term-9' }], truncated: false },
       'terminal.focus': { focused: true },
@@ -54,19 +55,30 @@ const notices = (host: Host) => (host.callsOf('notifications.show') as { title: 
 
 const statuses = (host: Host) => (host.callsOf('statusBar.update') as { visible: boolean; text?: string; tone?: string; icon?: string }[]).map((call) => (call.visible ? `${call.tone} ${call.text || call.icon}` : 'hidden'))
 
-const RUN = { id: 'run00001', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', tool: 'pnpm', terminalId: 'term-9', workspaceId: 'ws-1', command: 'cd /repo/web && pnpm run dev', startedAt: 1 }
-const INPUT = { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm' as const, script: 'build' }
+const RUN = {
+  id: 'run00001', key: 'gradle:/repo|:web::dev', projectPath: 'gradle:/repo|:web', projectName: ':web', script: 'dev', tool: 'gradle',
+  gradle: { buildId: '/repo', taskPrefix: ':web:', wrapperDir: '/repo' }, terminalId: 'term-9', workspaceId: 'ws-1', command: 'cd /repo && ./gradlew :web:dev', startedAt: 1
+}
+const APP = { projectPath: `gradle:${SHOP}|:app`, projectName: ':app', tool: 'gradle' as const, gradle: { buildId: SHOP, taskPrefix: ':app:' } }
+const INPUT = { workspaceId: 'ws-1', ...APP, script: 'build' }
+
+/** The plugin once a panel has looked for builds: tasks run in those it found. */
+const scanned = async (host: Host) => {
+  const worker = await mountWorker(plugin, { host })
+  await worker.request('scripts.scan', {})
+  return worker
+}
 
 test('scans the focused local workspace', async () => {
   const worker = await mountWorker(plugin, { host: workspaceHost('local') })
   const result = await worker.request('scripts.scan', {})
   assert.equal(result.notice, null)
-  assert.deepEqual(result.projects.map((p) => [p.relPath, p.packageManager]), [['.', 'pnpm'], ['api', 'bun'], ['apps/web', 'pnpm']])
+  assert.deepEqual(result.builds.map((build) => build.name), ['shop', 'stray', 'tools'])
   assert.deepEqual(worker.refusals, [])
 })
 
 test('a search answers from the last scan, unless it was of another workspace', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT)
+  const host = workspaceHost('local')
   const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   const asked = host.callsOf('workspace.list').length
@@ -84,18 +96,17 @@ test('refuses to scan remote workspaces', async () => {
   assert.deepEqual(result.projects, [])
 })
 
-test('runs a script in a new terminal, then focuses it instead of running twice', async () => {
+test('runs a task in a new terminal, then focuses it instead of running twice', async () => {
   const host = workspaceHost('local')
-  const worker = await mountWorker(plugin, { host })
-  const input = { ...INPUT, script: 'dev' }
-  const state = await worker.request('script.run', input)
-  assert.deepEqual((host.callsOf('terminal.create') as { title: string }[]).map((call) => call.title), ['dev · web'])
-  assert.deepEqual(plainCommands(host), ['cd /repo/web && pnpm run dev'])
-  assert.equal(state.runs[0].command, 'cd /repo/web && pnpm run dev')
+  const worker = await scanned(host)
+  const state = await worker.request('script.run', INPUT)
+  assert.deepEqual((host.callsOf('terminal.create') as { title: string }[]).map((call) => call.title), ['build · :app'])
+  assert.deepEqual(plainCommands(host), [`cd ${SHOP} && ./gradlew :app:build`])
+  assert.equal(state.runs[0].command, `cd ${SHOP} && ./gradlew :app:build`)
   assert.deepEqual(state.runs.map((r) => r.terminalId), ['term-9'])
-  assert.deepEqual(host.data().storage.usage, [{ key: '/repo/web::dev', count: 1, lastRunAt: state.runs[0].startedAt }])
+  assert.deepEqual(host.data().storage.usage, [{ key: `gradle:{${ROOT}}/shop|:app::build`, count: 1, lastRunAt: state.runs[0].startedAt }])
 
-  await worker.request('script.run', input)
+  await worker.request('script.run', INPUT)
   assert.equal(host.callsOf('terminal.create').length, 1)
   assert.equal(host.callsOf('terminal.focus').length, 2)
   assert.equal(worker.posts.at(-1)?.event, 'runner.changed')
@@ -109,7 +120,7 @@ test('stop closes the terminal and drops the run', async () => {
   assert.deepEqual(state.runs, [])
 })
 
-test('a terminal Orca refuses to close: its script stays listed, and is not started twice', async () => {
+test('a terminal Orca refuses to close: its task stays listed, and is not started twice', async () => {
   const host = workspaceHost('local', { runs: [RUN] })
   host.respond('terminal.close', () => {
     throw hostError('action_failed')
@@ -139,26 +150,26 @@ test('pins and clears usage', async () => {
 
 /** Two worktrees of one project, on the same fixture folders as two copies of it would be. */
 const twoWorktrees = (storage: Record<string, JsonValue> = {}, settings = {}) => {
-  const host = workspaceHost('local', storage, `${GRADLE_ROOT}/shop`, settings)
+  const host = workspaceHost('local', storage, `${ROOT}/shop`, settings)
   host.respond('workspace.list', () => ({
     workspaces: [
-      { id: 'ws-1', kind: 'worktree', name: 'fix', project: 'shop', projectId: 'git:shop', path: `${GRADLE_ROOT}/shop`.replace(/\//g, '\\'), branch: 'fix', hostId: 'local' },
-      { id: 'ws-2', kind: 'worktree', name: 'master', project: 'shop', projectId: 'git:shop', path: `${GRADLE_ROOT}/tools`, branch: 'master', hostId: 'local' },
-      { id: 'ws-3', kind: 'worktree', name: 'api', project: 'api', projectId: 'git:api', path: ROOT, branch: 'main', hostId: 'local' }
+      { id: 'ws-1', kind: 'worktree', name: 'fix', project: 'shop', projectId: 'git:shop', path: `${ROOT}/shop`.replace(/\//g, '\\'), branch: 'fix', hostId: 'local' },
+      { id: 'ws-2', kind: 'worktree', name: 'master', project: 'shop', projectId: 'git:shop', path: `${ROOT}/tools`, branch: 'master', hostId: 'local' },
+      { id: 'ws-3', kind: 'worktree', name: 'api', project: 'api', projectId: 'git:api', path: `${ROOT}/stray`, branch: 'main', hostId: 'local' }
     ],
     truncated: false
   }))
   return host
 }
 
-test('pins and counts are shared by the worktrees of a project, those of older versions included', async () => {
+test('pins and counts are shared by the worktrees of a project, those saved under a folder included', async () => {
   const old = (root: string, count: number) => ({ key: `gradle:${root}::build`, projectPath: `gradle:${root}`, projectName: 'shop', script: 'build', count, lastRunAt: count })
-  const [fix, master] = [`${GRADLE_ROOT}/shop`, `${GRADLE_ROOT}/tools`]
+  const [fix, master] = [`${ROOT}/shop`, `${ROOT}/tools`]
   const host = twoWorktrees({ pins: [`gradle:${fix}::deploy`, `gradle:${master}::deploy`], usage: [old(fix, 2), old(master, 3)] })
   const worker = await mountWorker(plugin, { host })
   const state = await worker.request('runner.state')
   assert.deepEqual(state.sections.map(({ name, hint, rows }) => [name, hint, rows.map((row) => [row.script, row.pinned, row.count])]), [
-    ['monorepo', 'you are here', [['deploy', true, 0], ['build', false, 5]]],
+    ['demo', 'you are here', [['deploy', true, 0], ['build', false, 5]]],
     ['master', '', [['deploy', true, 0], ['build', false, 5]]]
   ])
   assert.deepEqual(state.pins, [`gradle:${fix}::deploy`, `gradle:${master}::deploy`], 'the All tab of either marks it')
@@ -170,21 +181,21 @@ test('pins and counts are shared by the worktrees of a project, those of older v
   assert.deepEqual(worker.refusals, [])
 })
 
-test('a script of another worktree runs there, and Orca stays where it is', async () => {
+test('a task of another worktree runs there, and Orca stays where it is', async () => {
   const host = twoWorktrees({ pins: ['gradle:{git:shop}::build'] }, { shellSyntax: 'posix' })
   const worker = await mountWorker(plugin, { host })
   const row = (await worker.request('runner.state')).sections[1].rows[0]
   const { key, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = row
   const { sections } = await worker.request('script.run', input)
   assert.deepEqual((host.callsOf('terminal.create') as { workspaceId: string }[]).map((call) => call.workspaceId), ['ws-2'])
-  assert.deepEqual(plainCommands(host), [`cd ${GRADLE_ROOT}/tools && ./gradlew build`])
+  assert.deepEqual(plainCommands(host), [`cd ${ROOT}/tools && ./gradlew build`])
   assert.equal(host.callsOf('terminal.focus').length, 0)
   assert.equal(sections[1].rows[0].count, 1)
   // Its terminal button does go there; the same script here is another run.
   await worker.request('script.focus', { key })
   assert.equal(host.callsOf('terminal.focus').length, 1)
   const here = sections[0].rows[0]
-  await worker.request('script.run', { workspaceId: here.workspaceId, projectPath: here.projectPath, projectName: here.projectName, packageManager: here.packageManager, script: here.script, gradle: here.gradle })
+  await worker.request('script.run', { workspaceId: here.workspaceId, projectPath: here.projectPath, projectName: here.projectName, tool: here.tool, script: here.script, gradle: here.gradle })
   assert.equal(host.callsOf('terminal.focus').length, 2)
   assert.equal(host.callsOf('terminal.create').length, 2)
 })
@@ -218,51 +229,46 @@ test('the status bar item can be hidden', async () => {
 const saveTaskLists = (): void => {
   ensureDir(`${CACHE}/gradle`)
   for (const name of ['shop', 'stray', 'tools']) {
-    const build = `${GRADLE_ROOT}/${name}`
+    const build = `${ROOT}/${name}`
     const file = `${CACHE}/gradle/${createHash('sha256').update(build).digest('hex').slice(0, 32)}.json`
     writeFileSync(file, JSON.stringify({ version: 1, build, fingerprint: 'old', listedAt: 1, error: null, tasks: { '': [{ name: 'build', group: 'build', description: '' }] } }))
   }
 }
 
 test('never runs the Gradle of a build nobody asked about', async () => {
-  const old = { 'gradleTasks:/old/build': { chunks: 1 }, 'gradleTasks:/old/build#0': '{}', pins: ['k'] }
-  const host = workspaceHost('local', old, GRADLE_ROOT)
-  const worker = await mountWorker(plugin, { host })
+  const worker = await mountWorker(plugin, { host: workspaceHost('local') })
   const { builds } = await worker.request('scripts.scan', {})
   assert.deepEqual(builds.map((build) => build.tasks), ['files', 'files', 'files'])
   assert.ok(!worker.logs.some((line) => line.includes('listing Gradle tasks')))
-  await sleep(20)
-  assert.deepEqual(Object.keys(host.data().storage), ['pins'], 'task lists of older versions leave the storage')
 })
 
 test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', async () => {
   saveTaskLists()
-  const worker = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT) })
+  const worker = await mountWorker(plugin, { host: workspaceHost('local') })
   const { projects, builds } = await worker.request('scripts.scan', {})
   assert.deepEqual(builds.map((b) => [b.name, b.relPath, b.moduleCount, b.tasks, b.stale, b.wrapperDir !== null]), [
     ['shop', 'shop', 2, 'gradle', true, true],
     ['stray', 'stray', 0, 'gradle', true, false],
     ['tools', 'tools', 1, 'gradle', true, true]
   ])
-  assert.deepEqual(projects.filter((p) => p.gradle?.buildId === `${GRADLE_ROOT}/shop`).map((p) => p.name), ['shop', ':app', ':lib'])
+  assert.deepEqual(projects.filter((p) => p.gradle?.buildId === `${ROOT}/shop`).map((p) => p.name), ['shop', ':app', ':lib'])
 })
 
 test('runs a Gradle task from the build folder with the wrapper', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
+  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
   const worker = await mountWorker(plugin, { host })
   const { projects } = await worker.request('scripts.scan', {})
   const app = projects.find((p) => p.name === ':app')!
-  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle', script: 'clean', gradle: app.gradle })
-  assert.deepEqual(plainCommands(host), [`cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean --offline`])
+  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, tool: 'gradle', script: 'clean', gradle: app.gradle })
+  assert.deepEqual(plainCommands(host), [`cd ${ROOT}/shop && ./gradlew :app:clean --offline`])
 })
 
-const SHOP = `${GRADLE_ROOT}/shop`
 const LINE = { buildId: SHOP, module: null, line: ':app:seedDB && :app:deploy' }
 /** Marks the nth started command as done with its first step, the way its shell does. */
 const endStep = (host: Host, step: number, nth = -1) => writeFileSync(/[\w:/.-]+\/runs\/[a-z0-9]+\.step/.exec(commands(host).at(nth) ?? '')![0], `${step}\n`)
 
 test('a saved command: pinned at once, run step by step, changed and deleted', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix', askBeforeRunning: '' })
+  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'posix' })
   const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   const { sections } = await worker.request('command.save', { ...LINE, name: ' Reset  DB ' })
@@ -304,7 +310,7 @@ test('a saved command: pinned at once, run step by step, changed and deleted', a
 })
 
 test('a command run once is followed like any other, but neither saved nor counted', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'powershell' })
+  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'powershell' })
   const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   const { runs, sections } = await worker.request('command.run', { workspaceId: 'ws-1', buildId: SHOP, module: 'app', line: 'clean -x test && :lib:build' })
@@ -317,34 +323,12 @@ test('a command run once is followed like any other, but neither saved nor count
   assert.equal(host.callsOf('terminal.create').length, 2)
 })
 
-test('tasks of the setting "Ask before running" start only once confirmed, whatever runs them', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix' })
-  const worker = await mountWorker(plugin, { host })
-  const app = (await worker.request('scripts.scan', {})).projects.find((p) => p.name === ':app')!
-  const started = () => host.callsOf('terminal.create').length
-  const task = { workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle' as const, script: 'seedDB', gradle: app.gradle }
-  assert.equal((await worker.request('script.run', task)).ask, true)
-  const once = { ...LINE, workspaceId: 'ws-1' }
-  assert.equal((await worker.request('command.run', once)).ask, true)
-  assert.equal(started(), 0)
-  const sure = await worker.request('command.run', { ...once, sure: true })
-  assert.deepEqual([sure.ask, started()], [undefined, 1])
-  // It runs: going to its terminal asks nothing, starting it again does and leaves the run alone.
-  assert.equal((await worker.request('command.run', once)).ask, undefined)
-  assert.equal((await worker.request('script.restart', { key: sure.runs[0].key })).ask, true)
-  assert.deepEqual([started(), host.callsOf('terminal.close').length], [1, 0])
-  assert.equal((await worker.request('script.restart', { key: sure.runs[0].key, sure: true })).ask, undefined)
-  assert.deepEqual([started(), host.callsOf('terminal.close').length], [2, 1])
-  // Not on the list.
-  assert.equal((await worker.request('script.run', { ...task, script: 'clean' })).ask, undefined)
-})
-
 test('saved commands and completion in the other worktrees of a project', async () => {
-  const host = twoWorktrees({}, { shellSyntax: 'posix', askBeforeRunning: '' })
+  const host = twoWorktrees({}, { shellSyntax: 'posix' })
   const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   // Gradle listed the tasks of the other worktree only.
-  const other = `${GRADLE_ROOT}/tools`
+  const other = `${ROOT}/tools`
   const file = (build: string) => `${CACHE}/gradle/${createHash('sha256').update(build).digest('hex').slice(0, 32)}.json`
   rmSync(file(SHOP), { force: true })
   const listed = { '': [], app: [{ name: 'seedDB', group: 'database', description: 'Wipes it' }, { name: 'deploy', group: '', description: '' }] }
@@ -366,30 +350,25 @@ test('saved commands and completion in the other worktrees of a project', async 
 })
 
 test('uses the local installation when chosen', async () => {
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
+  const host = workspaceHost('local', {}, ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
   const worker = await mountWorker(plugin, { host })
   const { projects } = await worker.request('scripts.scan', {})
   const shop = projects.find((p) => p.name === 'shop')!
   assert.equal(shop.scripts[0].command, 'gradle build')
-  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: shop.path, projectName: 'shop', packageManager: 'gradle', script: 'build', gradle: shop.gradle })
-  assert.deepEqual(plainCommands(host), [`Set-Location -LiteralPath '${GRADLE_ROOT}/shop' -ErrorAction Stop; gradle build`])
-})
-
-test('Gradle off: no builds', async () => {
-  const worker = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT, { scanGradle: false }) })
-  assert.deepEqual((await worker.request('scripts.scan', {})).builds, [])
+  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: shop.path, projectName: 'shop', tool: 'gradle', script: 'build', gradle: shop.gradle })
+  assert.deepEqual(plainCommands(host), [`Set-Location -LiteralPath '${ROOT}/shop' -ErrorAction Stop; gradle build`])
 })
 
 test('a run that ends: exit code, true duration, notification; a click runs it again', async () => {
   const host = workspaceHost('local')
-  const worker = await mountWorker(plugin, { host })
+  const worker = await scanned(host)
   await worker.request('script.run', INPUT)
   endRun(host, 2)
   await sleep(1300)
   const [run] = (await worker.request('runner.state')).runs
   assert.equal(run.exitCode, 2)
   assert.ok(run.finishedAt! - run.startedAt < 1000, 'the duration comes from the file, not from when it was noticed')
-  assert.deepEqual(notices(host), ['❌ build'])
+  assert.deepEqual(notices(host), ['❌ :app:build'])
   assert.deepEqual(worker.refusals, [])
   // Finished: running it again closes the old terminal and opens a new one.
   await worker.request('script.run', INPUT)
@@ -402,26 +381,26 @@ test('a restarted run is followed like a new one, with the settings of now', asy
   const host = workspaceHost('local', { runs: [{ ...RUN, command: 'an old command line' }] }, ROOT, { shellSyntax: 'powershell' })
   const worker = await mountWorker(plugin, { host })
   await worker.request('script.restart', { key: RUN.key })
-  assert.deepEqual(plainCommands(host), [`Set-Location -LiteralPath '/repo/web' -ErrorAction Stop; pnpm run dev`])
+  assert.deepEqual(plainCommands(host), [`Set-Location -LiteralPath '/repo' -ErrorAction Stop; .\\gradlew.bat :web:dev`])
   endRun(host, 0)
   await worker.request('runner.state')
   await sleep(20)
-  assert.deepEqual(notices(host), ['✅ dev'])
+  assert.deepEqual(notices(host), ['✅ :web:dev'])
 })
 
 test('overlapping checks report a run once', async () => {
   const host = workspaceHost('local')
-  const worker = await mountWorker(plugin, { host })
+  const worker = await scanned(host)
   await worker.request('script.run', INPUT)
   endRun(host, 0)
   await Promise.all(Array.from({ length: 5 }, () => worker.request('runner.state')))
   await sleep(20)
-  assert.deepEqual(notices(host), ['✅ build'])
+  assert.deepEqual(notices(host), ['✅ :app:build'])
 })
 
 test('stopped runs are silent: Ctrl+C, and a terminal closed by hand that saves a failure', async () => {
   const host = workspaceHost('local')
-  const worker = await mountWorker(plugin, { host })
+  const worker = await scanned(host)
   await worker.request('script.run', INPUT)
   endRun(host, 130)
   assert.equal((await worker.request('runner.state')).runs[0].exitCode, 130)
@@ -459,7 +438,7 @@ test('keeps runs when Orca cannot list the terminals', async () => {
 
 test('a double click opens one terminal; runs started together are all kept', async () => {
   const host = workspaceHost('local', { runs: [{ ...RUN, terminalId: 'term-closed' }] })
-  const worker = await mountWorker(plugin, { host })
+  const worker = await scanned(host)
   await Promise.all([
     worker.request('script.run', INPUT),
     worker.request('script.run', INPUT),
@@ -473,21 +452,21 @@ test('a double click opens one terminal; runs started together are all kept', as
   assert.deepEqual((host.data().storage.runs as unknown[]).length, 2)
 })
 
-test('forgets runs an older version saved: they cannot be followed', async () => {
-  const { id: _id, ...old } = RUN
-  const worker = await mountWorker(plugin, { host: workspaceHost('local', { runs: [old] }) })
+test('forgets a stored run that cannot be followed', async () => {
+  const { id: _id, ...broken } = RUN
+  const worker = await mountWorker(plugin, { host: workspaceHost('local', { runs: [broken] }) })
   assert.deepEqual((await worker.request('runner.state')).runs, [])
 })
 
 test('the status bar follows the runs and keeps the last result, even after a restart of Orca', async () => {
   const host = workspaceHost('local')
-  const worker = await mountWorker(plugin, { host })
+  const worker = await scanned(host)
   await worker.request('script.run', INPUT)
   endRun(host, 1)
   await worker.request('runner.state')
-  await worker.request('script.stop', { key: '/repo/web::build' })
+  await worker.request('script.stop', { key: `${APP.projectPath}::build` })
   await sleep(20)
-  assert.deepEqual(statuses(host), ['neutral play', 'accent build (web)', 'danger play'])
+  assert.deepEqual(statuses(host), ['neutral play', 'accent :app:build', 'danger play'])
   assert.deepEqual(worker.refusals, [])
 
   const restarted = workspaceHost('local', host.data().storage as Record<string, JsonValue>)
@@ -508,18 +487,18 @@ test('build times: off by default, then read from what the logs of Gradle gained
 
   // Two days ago, whatever the time is now.
   const past = 2 * 24 * 60
-  let text = started(past + 30, `${GRADLE_ROOT}/shop`, 'PATH') + ended(past + 20) + started(past + 10, `${GRADLE_ROOT}/shop`, 'PATH, CLAUDECODE')
+  let text = started(past + 30, `${ROOT}/shop`, 'PATH') + ended(past + 20) + started(past + 10, `${ROOT}/shop`, 'PATH, CLAUDECODE')
   writeFileSync(`${folder}/daemon-1.out.log`, text)
   writeFileSync(`${folder}/daemon-1.lock`, text)
-  const off = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT) })
+  const off = await mountWorker(plugin, { host: workspaceHost('local') })
   assert.equal(await off.request('build.times'), null)
 
-  const host = workspaceHost('local', {}, GRADLE_ROOT, { trackBuildTimes: true })
+  const host = workspaceHost('local', {}, ROOT, { trackBuildTimes: true })
   const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   const first = await worker.request('build.times')
   assert.deepEqual([minutes(first!.total), first!.today], [[10, 0], { you: 0, claude: 0 }])
-  assert.deepEqual(first!.worktrees.map((row) => row.name), ['monorepo'])
+  assert.deepEqual(first!.worktrees.map((row) => row.name), ['demo'])
   // Its last line is still being written.
   text += ended(past + 7).slice(0, 60)
   writeFileSync(`${folder}/daemon-1.out.log`, text)
@@ -538,7 +517,7 @@ test('build times: off by default, then read from what the logs of Gradle gained
   // Of two deleted folders, the one in the temp folder was a copy, not a worktree.
   const gone = (root: string, ago: number) => started(ago, `${root}/shop`, 'CLAUDECODE') + ended(ago - 1)
   writeFileSync(`${folder}/daemon-2.out.log`, gone(`${CACHE}/copy`, past) + gone('/no-such-folder/FIX-1', past - 5))
-  assert.deepEqual((await worker.request('build.times'))!.worktrees.map((row) => [row.name, row.gone]), [['monorepo', false], ['FIX-1', true]])
+  assert.deepEqual((await worker.request('build.times'))!.worktrees.map((row) => [row.name, row.gone]), [['demo', false], ['FIX-1', true]])
   rmSync(`${folder}/daemon-2.out.log`, { force: true })
   // Gradle deletes its old logs.
   rmSync(`${folder}/daemon-1.out.log`, { force: true })

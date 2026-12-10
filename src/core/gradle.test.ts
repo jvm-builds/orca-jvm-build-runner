@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { argQuote } from './package-manager'
+import { argQuote } from './gradle-command'
 import {
   buildNodes,
   declaredTasks,
@@ -9,9 +9,9 @@ import {
   parseRootName,
   parseTasksOutput,
   pluginTasks,
+  type FsPort,
   type GradleBuildDef
 } from './gradle'
-import type { FsPort } from './scanner'
 
 /** An in-memory file tree: path -> file text. Folders are implied by the paths. */
 const memoryFs = (files: Record<string, string>): FsPort => {

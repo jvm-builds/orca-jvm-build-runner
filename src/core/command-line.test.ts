@@ -1,6 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { asksFirst, DEFAULT_ASK } from './ask'
-import { joinSteps, lineError, progressOf, savedId, savedScript, shortLine, stepsOf, tasksIn } from './command-line'
+import { isTask, joinSteps, lineError, progressOf, savedId, savedScript, shortLine, stepsOf } from './command-line'
 
 test('splits a line into steps of words; quotes keep a word together', () => {
   assert.deepEqual(stepsOf(':m:seedDB  &&:m:deploy -x test'), [[':m:seedDB'], [':m:deploy', '-x', 'test']])
@@ -9,6 +8,7 @@ test('splits a line into steps of words; quotes keep a word together', () => {
 })
 
 test('tells the tasks of a line from its options', () => {
+  const tasksIn = (line: string) => stepsOf(line).flatMap((step) => step.filter((_, i) => isTask(step, i)))
   assert.deepEqual(tasksIn(':m:clean -x test --offline :m:war && deploy --tests Foo'), [':m:clean', ':m:war', 'deploy'])
 })
 
@@ -39,13 +39,4 @@ test('short names for rows, and the step a run is at', () => {
 test('a saved command is known by its id, which no task name looks like', () => {
   assert.equal(savedId(savedScript('mb1x2y3z4')), 'mb1x2y3z4')
   for (const script of ['build', '@org/pkg:dev', '@x', ':m:@abcdefgh']) assert.equal(savedId(script), null)
-})
-
-test('asks before the tasks of the setting, by name or path, wherever they are', () => {
-  assert.ok(asksFirst(DEFAULT_ASK, tasksIn(':orders:seedDB && :orders:deploy')))
-  assert.ok(asksFirst(DEFAULT_ASK, ['seedDBs']))
-  assert.ok(asksFirst('drop*, :prod:deploy', [':prod:deploy']))
-  assert.ok(!asksFirst('drop*, :prod:deploy', [':test:deploy', 'airdrop']))
-  assert.ok(!asksFirst(DEFAULT_ASK, tasksIn(':orders:deploy -x seedDB')), 'left out, it does not run')
-  assert.ok(!asksFirst('', ['seedDB']))
 })

@@ -17,7 +17,7 @@ const NEW_TERMINAL_MS = 5000
 /** A workspace whose terminals cannot be listed for this long is gone; a single failure means nothing. */
 const WORKSPACE_GONE_MS = 60_000
 
-/** Runs saved by versions before exit files have no id and cannot be followed: they are left out. */
+/** A run without an id cannot be followed: it is left out. */
 const parseRuns = (raw: unknown): RunEntry[] => (Array.isArray(raw) ? (raw as RunEntry[]).filter((run) => isRunId(run?.id)) : [])
 
 export type RunEvents = {
@@ -131,7 +131,7 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
     find: async (key: string): Promise<RunEntry | undefined> => (await cell.get()).find((run) => run.key === key),
     /** Brings the list up to date with the exit files and the open terminals. */
     refresh: refreshOnce,
-    /** Lists a run that just started, in place of an earlier run of the same script, and follows it. */
+    /** Lists a run that just started, in place of an earlier run of the same task, and follows it. */
     add: async (run: RunEntry): Promise<void> => {
       try {
         await cell.update((runs) => [...runs.filter((other) => other.key !== run.key), run])

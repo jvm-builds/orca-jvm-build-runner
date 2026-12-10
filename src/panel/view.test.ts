@@ -3,62 +3,77 @@ import type { RunEntry, RunnerState, ScanResult, SectionRow } from '../core/type
 import type { PanelState } from './store'
 import { filterProjects, renderBody, renderTabs } from './view'
 
+const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
-  builds: [],
+  builds: [{ id: '/repo', name: 'repo', relPath: '.', wrapperDir: '/repo', moduleCount: 1, tasks: 'gradle', stale: false, error: null, listedAt: 1 }],
   projects: [
-    { name: 'repo', path: '/repo', relPath: '.', packageManager: 'pnpm', scripts: [{ name: 'lint', command: 'eslint .' }] },
-    { name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }, { name: '<b>', command: 'echo "x"' }] }
+    { name: 'repo', path: 'gradle:/repo', relPath: '.', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: '' }, scripts: [{ name: 'lint', command: 'gradlew lint', group: 'checks' }] },
+    {
+      name: ':web', path: WEB, relPath: 'web', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:' },
+      scripts: [{ name: 'dev', command: 'gradlew :web:dev', group: 'serve' }, { name: '<b>', command: 'gradlew "x"' }]
+    }
   ]
 }
 const row = (key: string, patch: Partial<SectionRow> = {}): SectionRow => {
   const [projectPath, script] = key.split('::')
-  return { key, projectPath, script, workspaceId: 'ws-1', projectName: 'web', packageManager: 'pnpm', command: 'vite', place: 'web', count: 0, pinned: false, ...patch }
+  return { key, projectPath, script, workspaceId: 'ws-1', projectName: ':web', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:' }, command: 'gradlew :web:dev', place: '', count: 0, pinned: false, ...patch }
 }
 const runner: RunnerState = {
-  runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }],
-  pins: ['/repo::lint'],
+  runs: [{
+    id: 'run00001', tool: 'gradle', gradle: { buildId: '/repo', taskPrefix: ':web:', wrapperDir: '/repo' }, key: `${WEB}::dev`, projectPath: WEB, projectName: ':web', script: 'dev',
+    terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1
+  }],
+  pins: ['gradle:/repo::lint'],
   sections: [
-    { name: 'fix/login', path: '/repo', hint: 'you are here', current: true, rows: [row('/repo/web::dev', { count: 7 }), row('/repo::lint', { pinned: true, place: '', command: 'eslint .' })] },
-    { name: 'master', path: '/master', hint: '', current: false, rows: [row('/master/web::dev', { workspaceId: 'ws-2', count: 7 })] }
+    {
+      name: 'fix/login', path: '/repo', hint: 'you are here', current: true,
+      rows: [row(`${WEB}::dev`, { count: 7 }), row('gradle:/repo::lint', { gradle: { buildId: '/repo', taskPrefix: '' }, pinned: true, command: 'gradlew lint' })]
+    },
+    { name: 'master', path: '/master', hint: '', current: false, rows: [row('gradle:/master|:web::dev', { workspaceId: 'ws-2', count: 7 })] }
   ]
 }
+/** The All tab, with the module :web open. */
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], editorAt: null, asking: null, times: null, timesOpen: false, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], editorAt: null, asking: null, times: null, timesOpen: false, ...patch
 })
 
-test('All tab lists every project with run or stop controls', () => {
+test('All tab lists every build with run or stop controls', () => {
   const html = renderBody(state())
   assert.match(html, /aria-label="Run lint \(repo\)"/)
-  assert.match(html, /aria-label="Stop dev \(web\)"/)
+  assert.match(html, /aria-label="Stop dev \(:web\)"/)
   assert.match(html, /class="c-row is-running"/)
   assert.match(html, /aria-label="Unpin lint \(repo\)"/)
+  assert.match(renderBody(state({ scan: { ...SCAN, builds: [], projects: [] } })), /No Gradle build found/)
 })
 
-test('escapes script names and commands', () => {
+test('escapes task names and commands', () => {
   const html = renderBody(state())
   assert.ok(!html.includes('<b>'))
   assert.match(html, /&lt;b&gt;/)
-  assert.match(html, /echo &quot;x&quot;/)
+  assert.match(html, /gradlew &quot;x&quot;/)
 })
 
-test('collapsed projects hide their rows unless searching', () => {
-  assert.ok(!renderBody(state({ collapsed: ['/repo/web'] })).includes('data-script="dev"'))
-  assert.ok(renderBody(state({ collapsed: ['/repo/web'], query: 'dev' })).includes('data-script="dev"'))
+test('a closed build or module hides its rows unless searching', () => {
+  assert.ok(!renderBody(state({ collapsed: ['gradle:/repo'] })).includes('data-script="lint"'))
+  assert.ok(!renderBody(state({ collapsed: [] })).includes('data-script="dev"'))
+  assert.ok(renderBody(state({ collapsed: [], query: 'dev' })).includes('data-script="dev"'))
+  assert.match(renderBody(state({ query: 'nope' })), /No matching tasks/)
 })
 
-test('search matches script, command and project', () => {
-  assert.deepEqual(filterProjects(SCAN.projects, 'vite').map((p) => p.scripts.map((s) => s.name)), [['dev']])
-  assert.deepEqual(filterProjects(SCAN.projects, 'web').map((p) => p.name), ['web'])
+test('search matches name, command, group and module', () => {
+  assert.deepEqual(filterProjects(SCAN.projects, 'serve').map((p) => p.scripts.map((s) => s.name)), [['dev']])
+  assert.deepEqual(filterProjects(SCAN.projects, 'gradlew "x').map((p) => p.scripts.map((s) => s.name)), [['<b>']])
+  assert.deepEqual(filterProjects(SCAN.projects, 'web').map((p) => p.name), [':web'])
   assert.deepEqual(filterProjects(SCAN.projects, 'nope'), [])
 })
 
-test('Frequent lists scripts by worktree; its rows run by their button only, which names the worktree', () => {
+test('Frequent lists tasks by worktree; its rows run by their button only, which names the worktree', () => {
   const html = renderBody(state({ tab: 'frequent' }))
   assert.match(html, /fix\/login<[\s\S]*you are here<[\s\S]*>master</)
-  assert.match(html, /data-action="stop" data-key="\/repo\/web::dev" title="Stop dev in fix\/login"/)
-  assert.match(html, /data-action="run-row" data-key="\/master\/web::dev" title="Run dev in master"/)
+  assert.match(html, /data-action="stop" data-key="gradle:\/repo\|:web::dev" title="Stop :web:dev in fix\/login"/)
+  assert.match(html, /data-action="run-row" data-key="gradle:\/master\|:web::dev" title="Run :web:dev in master"/)
   assert.match(html, /title="Unpin lint"/)
   assert.match(html, />×7</)
   assert.ok(!/class="c-row[ "][^>]*data-action/.test(html))
@@ -82,9 +97,9 @@ test('Frequent: how long builds took, with the worktrees on request', () => {
 
 test('Frequent: search, and what it says when empty', () => {
   const search = (query: string) => renderBody(state({ tab: 'frequent', query }))
-  assert.ok(search('ESLINT').includes('lint') && !search('eslint').includes('>master<'))
-  assert.ok(search('master').includes('data-key="/master/web::dev"') && !search('master').includes('/repo/web::dev'))
-  assert.match(search('nope'), /No matching scripts/)
+  assert.ok(search('LINT').includes('lint') && !search('lint').includes('>master<'))
+  assert.ok(search('master').includes('data-key="gradle:/master|:web::dev"') && !search('master').includes('/repo|:web::dev'))
+  assert.match(search('nope'), /No matching tasks/)
   const bare = { ...runner, runs: [], sections: [{ ...runner.sections[0], rows: [] }] }
   assert.match(renderBody(state({ tab: 'frequent', runner: bare })), /Nothing here yet/)
   const elsewhere = { ...bare, sections: [...bare.sections, runner.sections[1]] }
@@ -96,12 +111,12 @@ test('Running lists only runs, under their worktree; tabs count what runs', () =
   assert.match(html, /data-since="1"/)
   assert.ok(html.includes('fix/login') && !html.includes('>master<') && !html.includes('lint'))
   assert.match(renderTabs(state()), /c-tabs_count">1</)
-  assert.match(renderBody(state({ tab: 'running', runner: { ...runner, runs: [] } })), /No scripts running/)
+  assert.match(renderBody(state({ tab: 'running', runner: { ...runner, runs: [] } })), /No tasks running/)
 })
 
 test('without a workspace to scan, what runs elsewhere still shows', () => {
-  const scan = { ...SCAN, workspace: null, notice: 'Open a workspace to see its scripts.' }
-  assert.match(renderBody(state({ scan, tab: 'running' })), /Open a workspace[\s\S]*Stop dev/)
+  const scan = { ...SCAN, workspace: null, notice: 'Open a workspace to see its builds.' }
+  assert.match(renderBody(state({ scan, tab: 'running' })), /Open a workspace[\s\S]*Stop :web:dev/)
   assert.ok(!renderBody(state({ scan })).includes('Stop dev'))
 })
 
@@ -111,7 +126,7 @@ test('finished runs say how they ended', () => {
   assert.match(ended(0), /is-done[\s\S]*✓ 12s/)
   assert.match(ended(2), /is-failed[\s\S]*✗ exit 2 · 12s/)
   assert.match(ended(130), /is-stopped[\s\S]*stopped · 12s/)
-  // Nothing left to stop: only running scripts have the button.
+  // Nothing left to stop: only running tasks have the button.
   for (const exitCode of [0, 2, 130]) assert.ok(!ended(exitCode).includes('data-action="stop"'))
   assert.match(renderBody(state({ tab: 'running' })), /data-action="stop"/)
 })
@@ -125,12 +140,12 @@ const GRADLE_SCAN: ScanResult = {
   ...SCAN,
   projects: [
     {
-      name: 'shop', path: 'gradle:/repo/shop', relPath: 'shop', packageManager: 'gradle',
+      name: 'shop', path: 'gradle:/repo/shop', relPath: 'shop', tool: 'gradle',
       scripts: [{ name: 'deployToStaging', command: 'gradlew deployToStaging', group: 'deploy', modules: 2 }],
       gradle: { buildId: '/repo/shop', taskPrefix: '' }
     },
     {
-      name: ':app', path: 'gradle:/repo/shop|:app', relPath: 'app', packageManager: 'gradle',
+      name: ':app', path: 'gradle:/repo/shop|:app', relPath: 'app', tool: 'gradle',
       scripts: [{ name: 'test', command: 'gradlew :app:test', group: 'verification', description: 'Runs the tests.' }],
       gradle: { buildId: '/repo/shop', taskPrefix: ':app:' }
     }
@@ -164,6 +179,7 @@ const SAVED_SCAN: ScanResult = {
   builds: [{ ...GRADLE_SCAN.builds[0], moduleCount: 50 }],
   projects: GRADLE_SCAN.projects.map((project, i) => (i > 0 ? project : { ...project, scripts: [{ name: '@reset0001', command: 'gradlew …', saved: SAVED }, ...project.scripts] }))
 }
+const BUILD = { buildId: '/repo/shop', taskPrefix: '' }
 const NOTHING: RunnerState = { runs: [], pins: [], sections: [] }
 
 test('saved commands are on top of their build, even a closed one, with their own buttons', () => {
@@ -176,19 +192,14 @@ test('saved commands are on top of their build, even a closed one, with their ow
   assert.ok(!renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING })).includes('My commands'))
 })
 
-test('a row that waits for a second click says so in words', () => {
-  const key = 'gradle:/repo/shop::@reset0001'
-  assert.match(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, asking: key })), /is-asking[\s\S]*class="c-ask_btn" data-action="run"[^>]*>Run\?</)
-  assert.match(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, asking: 'remove:reset0001' })), /class="c-ask_btn" data-action="command-remove"[^>]*>Delete\?</)
-  const asked = renderBody(state({ tab: 'frequent', asking: '/master/web::dev' }))
-  assert.match(asked, /class="c-ask_btn" data-action="run-row" data-key="\/master\/web::dev"[^>]*>Run\?</)
-  assert.equal(asked.split('c-ask_btn').length, 2, 'only in that worktree')
+test('deleting a saved command waits for a second click and says so in words', () => {
+  assert.match(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, asking: 'reset0001' })), /is-asking[\s\S]*class="c-ask_btn" data-action="command-remove"[^>]*>Delete\?</)
 })
 
 test('a command of several steps shows where it is; one typed to run once cannot be pinned', () => {
   const key = 'gradle:/repo/shop::@reset0001'
-  const started = { ...runner.runs[0], key, projectPath: 'gradle:/repo/shop', script: '@reset0001', tool: 'gradle' as const, title: SAVED.name, line: SAVED.line, step: 1 }
-  const one = row(key, { title: SAVED.name, place: 'seedDB → deployToStaging', packageManager: 'gradle' })
+  const started = { ...runner.runs[0], key, projectPath: 'gradle:/repo/shop', script: '@reset0001', gradle: { ...BUILD, wrapperDir: null }, title: SAVED.name, line: SAVED.line, step: 1 }
+  const one = row(key, { title: SAVED.name, place: 'seedDB → deployToStaging', gradle: BUILD })
   const listed = (run: RunEntry, shown: SectionRow): RunnerState => ({ runs: [run], pins: [], sections: [{ ...runner.sections[0], rows: [shown] }] })
   const html = renderBody(state({ tab: 'running', runner: listed(started, one) }))
   assert.match(html, /c-row_name">Reset &lt;DB&gt;<[\s\S]*c-row_desc">2\/2 deployToStaging</)
@@ -197,13 +208,13 @@ test('a command of several steps shows where it is; one typed to run once cannot
   assert.match(all, /c-row_desc">2\/2 deployToStaging</)
   assert.ok(!all.includes('command-edit'), 'changed and deleted once it ended')
   const once = { ...started, key: `gradle:/repo/shop::${SAVED.line}`, script: SAVED.line, title: undefined }
-  assert.ok(!renderBody(state({ tab: 'running', runner: listed(once, row(once.key, { packageManager: 'gradle' })) })).includes('data-action="pin"'))
+  assert.ok(!renderBody(state({ tab: 'running', runner: listed(once, row(once.key, { gradle: BUILD })) })).includes('data-action="pin"'))
 })
 
 test('Frequent: a saved command can be changed from the worktree you are in, while it does not run', () => {
   const key = 'gradle:/repo/shop::@reset0001'
-  const one = row(key, { title: SAVED.name, packageManager: 'gradle' })
-  const sections = [{ ...runner.sections[0], rows: [one, row('/repo/web::dev')] }, { ...runner.sections[1], rows: [one] }]
+  const one = row(key, { title: SAVED.name, gradle: BUILD })
+  const sections = [{ ...runner.sections[0], rows: [one, row(`${WEB}::dev`)] }, { ...runner.sections[1], rows: [one] }]
   const edits = (runs: RunnerState['runs']) => renderBody(state({ tab: 'frequent', runner: { runs, pins: [], sections } })).split('data-action="command-edit" data-id="reset0001"').length - 1
   assert.equal(edits([]), 1)
   assert.equal(edits([{ ...runner.runs[0], key }]), 0)
@@ -218,5 +229,4 @@ test('the editor has its place under the build or module it was opened from', ()
   assert.equal(at('gradle:/repo/shop|:app'), -1, 'its module is hidden while the build is closed')
   const open = renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING, editorAt: 'gradle:/repo/shop|:app' }))
   assert.match(open, /data-module="app"[\s\S]*<div data-editor>/)
-  assert.ok(!renderBody(state()).includes('editor-new'), 'no Gradle, no button')
 })
