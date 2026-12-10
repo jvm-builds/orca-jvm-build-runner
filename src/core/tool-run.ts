@@ -34,17 +34,17 @@ export type ToolRun = { ok: boolean; stdout: string; message: string }
 const tail = (text: string, lines: number): string => text.trimEnd().split(/\r?\n/).slice(-lines).join('\n')
 
 /**
- * Runs `command` through the shell in `cwd` and collects its output. Stops it (and its child
+ * Runs `command` through the shell in `cwd`, with these variables, and collects its output. Stops it (and its child
  * processes) after `timeoutMs`. Never rejects: a failure is `ok: false` with a message.
  */
-export const runTool = (label: string, command: string, cwd: string, timeoutMs: number): Promise<ToolRun> =>
+export const runTool = (label: string, command: string, cwd: string, env: Record<string, string | undefined>, timeoutMs: number): Promise<ToolRun> =>
   new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
     let timedOut = false
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, TERM: 'dumb' } })
+      child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...env, TERM: 'dumb' } })
     } catch (error) {
       resolve({ ok: false, stdout: '', message: `Could not start ${label}: ${String(error)}` })
       return

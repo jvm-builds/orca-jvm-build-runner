@@ -9,6 +9,7 @@ import { parseTasksOutput } from '../core/gradle'
 import { fingerprint, runTool } from '../core/tool-run'
 import { TOOLS } from '../core/tools'
 import { ensureDir, sweep } from './cache-dir'
+import { noJavaHint, toolEnv } from './tool-env'
 
 /** The tool is stopped when it takes longer than this. */
 const TIMEOUT_MS = 5 * 60 * 1000
@@ -66,9 +67,14 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
     const { label } = TOOLS[build.tool]
     const stamp = build.tool === 'gradle' ? fingerprint(build.watchFiles) : build.missing.join(' ')
     orca.log(`asking ${label} for the tasks of ${build.dir}: ${command}`)
-    const result = await runTool(label, command, build.dir, TIMEOUT_MS)
+    const env = await toolEnv().catch((error) => {
+      orca.log(`reading the variables of Windows failed: ${String(error)}`)
+      return process.env
+    })
+    const result = await runTool(label, command, build.dir, env, TIMEOUT_MS)
     const tasks = result.ok && build.tool === 'gradle' ? parseTasksOutput(result.stdout) : null
-    const error = !result.ok ? result.message : tasks && Object.keys(tasks).length === 0 ? 'Gradle listed no tasks.' : null
+    const failure = /JAVA_HOME/.test(result.message) ? `${result.message}\n\n${noJavaHint()}` : result.message
+    const error = !result.ok ? failure : tasks && Object.keys(tasks).length === 0 ? 'Gradle listed no tasks.' : null
     orca.log(`${label} ${error ? `did not list the tasks of ${build.name}: ${error}` : `listed the tasks of ${build.name}`}`)
     if (!error) return save(build.id, { fingerprint: stamp, listedAt: Date.now(), tasks, error })
     const previous = get(build.id)

@@ -4,6 +4,7 @@ import { rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import type { JsonValue } from 'orca'
+import { isWindows } from './core/tool-run'
 import { writeJar } from './fixtures/jar'
 import { ensureDir } from './services/cache-dir'
 import * as main from './worker'
@@ -598,34 +599,65 @@ test('Maven: a typed line gets the modules it is for, and its options are comple
   assert.deepEqual((await ask('')).items, [], 'nothing was run from a row yet')
 })
 
-/** The home folder of a Maven that does nothing but end. */
-const fakeMaven = (exitCode: number): string => {
-  const home = `${CACHE}/maven-${exitCode}`
+/** The home folder of a Gradle or Maven that does nothing but print these lines and end. */
+const fakeTool = (program: 'gradle' | 'mvn', exitCode: number, ...lines: string[]): string => {
+  const home = `${CACHE}/${program}-${exitCode}`
   ensureDir(`${home}/bin`)
-  writeFileSync(`${home}/bin/mvn`, `#!/bin/sh\necho no network\nexit ${exitCode}\n`, { mode: 0o755 })
-  writeFileSync(`${home}/bin/mvn.cmd`, `@echo no network\r\n@exit /b ${exitCode}\r\n`)
+  writeFileSync(`${home}/bin/${program}`, `#!/bin/sh\n${lines.map((line) => `echo '${line}'\n`).join('')}exit ${exitCode}\n`, { mode: 0o755 })
+  writeFileSync(`${home}/bin/${program}.${program === 'mvn' ? 'cmd' : 'bat'}`, `${lines.map((line) => `@echo ${line}\r\n`).join('')}@exit /b ${exitCode}\r\n`)
   return home
 }
 
+/** Waits until the plugin said so many times that a tool ended. */
+const answers = async (worker: Awaited<ReturnType<typeof scanned>>, times: number): Promise<void> => {
+  for (let i = 0; i < 200 && worker.posts.filter((post) => post.event === 'tasks.changed').length < times; i++) await sleep(50)
+}
+
+test('Gradle: the tasks a module gets from a shared script, once Gradle listed them', async () => {
+  // Lists that other tests saved.
+  rmSync(`${CACHE}/tasks`, { recursive: true, force: true })
+  const buildId = `gradle:${SHOP}`
+  const settings = (home: string) => ({ gradleDistribution: 'local', gradleLocalPath: home })
+  const host = workspaceHost('local', {}, ROOT, settings(fakeTool('gradle', 1, 'ERROR: JAVA_HOME is not set')))
+  const worker = await scanned(host)
+  const look = async () => {
+    const { builds, projects } = await worker.request('scripts.scan', { open: [`${buildId}|:app`], query: '' })
+    const { tasks, error } = builds.find((one) => one.id === buildId)!
+    return { tasks, error, app: projects.find((one) => one.path === `${buildId}|:app`)!.scripts.map(({ name, description }) => (description ? `${name}: ${description}` : name)) }
+  }
+  await worker.request('tasks.refresh', { buildId })
+  await answers(worker, 1)
+  const failed = await look()
+  assert.deepEqual([failed.tasks, failed.app], ['error', ['assemble', 'bootRun', 'build', 'check', 'clean', 'test']])
+  assert.match(failed.error ?? '', /^Gradle failed \(exit code 1\)\.\nERROR: JAVA_HOME is not set\n\nYour terminals may set JAVA_HOME on their own/)
+
+  host.respond('settings.get', { settings: settings(fakeTool('gradle', 0, 'Build tasks', '-----------', 'app:deployToStaging - %OS%', 'app:test')) })
+  // Like JAVA_HOME, Orca does not hand this one to plugins; every Windows has it.
+  const { OS } = process.env
+  delete process.env.OS
+  await worker.request('tasks.refresh', { buildId })
+  await answers(worker, 2)
+  if (OS) process.env.OS = OS
+  assert.deepEqual(await look(), { tasks: 'listed', error: null, app: [`deployToStaging: ${isWindows() ? 'Windows_NT' : '%OS%'}`, 'test'] })
+})
+
 test('Maven: why plugins are still missing after it was asked for them', async () => {
-  const settings = (exitCode: number) => ({ ...MAVEN, mavenDistribution: 'local', mavenLocalPath: fakeMaven(exitCode) })
+  const settings = (exitCode: number) => ({ ...MAVEN, mavenDistribution: 'local', mavenLocalPath: fakeTool('mvn', exitCode, 'no network') })
   const host = workspaceHost('local', {}, JAVA, settings(1))
   const worker = await scanned(host)
   const shop = async () => (await worker.request('scripts.scan', {})).builds.find((one) => one.id === STORE)!
   const [asked, during] = await Promise.all([worker.request('tasks.refresh', { buildId: STORE }), shop()])
   assert.deepEqual([asked, during.tasks], [{ listing: true }, 'loading'])
-  const answered = async (times: number) => {
-    for (let i = 0; i < 200 && worker.posts.filter((post) => post.event === 'tasks.changed').length < times; i++) await sleep(50)
-    return shop()
-  }
-  const failed = await answered(1)
+  await answers(worker, 1)
+  const failed = await shop()
   assert.deepEqual([failed.tasks, failed.error], ['error', 'Maven failed (exit code 1).\nno network'])
   assert.ok(worker.logs.some((line) => line.includes('maven-dependency-plugin:resolve-plugins') && line.includes('-Pe2e')))
 
   // It ends well, but keeps them where nobody looks.
   host.respond('settings.get', { settings: settings(0) })
   await worker.request('tasks.refresh', { buildId: STORE })
-  const inVain = await answered(2)
+  await answers(worker, 2)
+  const inVain = await shop()
   assert.equal(inVain.tasks, 'error')
   assert.ok(inVain.error?.includes(`not in ${M2}.`) && inVain.error.includes('-Dmaven.repo.local'))
 

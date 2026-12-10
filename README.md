@@ -217,6 +217,10 @@ nearest one in a parent folder up to the workspace root. Commands run from the b
 With **Distribution** set to *Local installation*, or for a build without a wrapper, the plugin uses the
 **Local installation** of that tool, or `gradle` / `mvn` from the PATH.
 
+**Finding Java.** Tasks run in your terminals, with all that your shell sets up. **List all tasks** and **List all goals**
+run outside of them: on Windows with the environment variables of Windows itself, `JAVA_HOME` among them, elsewhere with
+the `PATH` of your login shell. Java must be found there too.
+
 **Knowing when a run ends.** Orca does not tell plugins when a terminal's command ends, so the line typed into the
 terminal saves the command's exit code to a small file when it ends, however it ends:
 
@@ -249,10 +253,11 @@ for **List all tasks** again.
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
-local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**, and Orca's
-own command line when you click its status bar item. With **Gradle: Track build times** on, it also reads Gradle's logs,
-and keeps only the time, the folder and who started a build, in memory. The plugin sends nothing over the network; Gradle
-and Maven may download what your build needs, as they do on the command line.
+local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**. On Windows
+it then asks PowerShell for your environment variables, which Orca does not hand to plugins, and passes them on to Gradle
+or Maven. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times** on, it
+also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends nothing
+over the network; Gradle and Maven may download what your build needs, as they do on the command line.
 
 ## 🗺️ Limitations
 
@@ -283,6 +288,7 @@ src/
   services/               the worker's side effects
     scan.ts               the builds of the workspace
     task-lists.ts         what Gradle or Maven answered when asked for every task
+    tool-env.ts           the environment variables they get for that
     maven-repository.ts   Maven's local repository: poms and plugins
     jar.ts                reads one file out of a jar
     runs.ts               follows runs until they end or their terminal is closed
