@@ -1,0 +1,66 @@
+# JVM Build Runner
+
+An Orca plugin that finds and runs the Gradle tasks and Maven goals of a workspace. The README is the reference:
+*How it works* for the behavior, *Development* for what each file does. Read the part you are about to change.
+
+## Commands
+
+No build step and no dependencies: Orca loads the TypeScript files as they are.
+
+```sh
+orca plugin types .                        # once per clone: writes .orca/types, which tsc needs
+orca plugin test . --json                  # all tests
+npx -y -p typescript tsc --noEmit -p .     # types
+orca plugin validate . --json              # manifest
+orca plugin logs jvm-builds.runner         # log of the installed plugin
+```
+
+All three checks must pass before a change is done.
+
+## Words
+
+- **Build**: a Gradle or Maven build, with its **modules**. **Task** also means a Maven phase or goal.
+- **Listing**: asking the tool for every task (`gradlew tasks --all`). Before it, tasks come from the build files.
+- **Saved command**: a command line of the person's own. Each side of `&&` is a **step**, a run of the tool of its own.
+- **Run**: one task or command started from the panel, in its own terminal.
+- **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
+  worktrees share them.
+
+## Code
+
+- `src/core` and `src/panel/view.ts` are pure: no side effects. Those are in `src/services`, called by `src/worker.ts`.
+- Panel and worker only talk through `src/protocol.ts`.
+- Everything put in the panel's HTML goes through `esc`.
+- Tests sit next to the code (`x.test.ts`) and use `orca/testing`. Worker tests must fake the panel opener, or they open
+  the panel in the real Orca.
+- Every command must work in POSIX shells and in PowerShell 5, which has no `&&`.
+- Gradle and Maven stay equal: when a feature is for one of them only, the README says so.
+- Update the README with the behavior, its settings table and its file list included.
+- The repo is public: neutral names only (`shop`, `orders`) in code, tests, commits and images.
+
+## Decisions
+
+Ask before changing one of these.
+
+- **Nothing runs unasked.** `gradlew` and `mvnw` run the repo's own code: never start them without the person's consent.
+- A task starts on the first click, and nothing depends on a task's name.
+- Ctrl+C and closed terminals are silent: no notification.
+- A task started in another worktree does not move Orca there.
+- A module's Maven phase runs with `-pl … -am`, a goal with `-pl` alone.
+- No `package.json` scripts: duknd's Workspace Script Runner has them.
+
+## Traps
+
+- **Keep the status bar item in the manifest.** Without one, Orca stops the idle worker, and runs are no longer followed.
+- **Orca gives workers few environment variables**: no `JAVA_HOME`, and sometimes a PATH without Java. That is why
+  `src/services/tool-env.ts` asks the person's shell. Do not go back to `process.env`.
+- **Those variables can hold secrets**: never save or log them.
+- Orca tells plugins neither when a command ends (hence the exit files) nor how to open their own panel (hence
+  `orca plugin open`).
+- Orca reloads a folder loaded with `plugin dev load` on every save. New capabilities need a new approval.
+- **Never move a tag or rewrite a released commit**: Orca refuses the plugin's updates after that.
+
+## Commits and releases
+
+- Conventional Commits, lowercase after the type: `fix: find Java on Windows when listing all tasks (0.2.1)`.
+- A release raises `version` in `orca-plugin.json`, names it in the commit and tags it `vX.Y.Z`.
