@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
@@ -79,6 +79,20 @@
         "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev. Only values with spaces need quotes.",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "listGradleTasks",
+        "title": "Gradle: List tasks automatically",
+        "description": "Asks Gradle for every task of a build when the panel shows it open, and again when its build files changed. This runs the build's own code (gradlew, settings.gradle and build scripts) without a click. Off: only when you click List all tasks.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "compareContent",
+        "title": "Gradle: Compare build files by content",
+        "description": "Build files count as changed when their content did. Off: when their modification time did, as after switching to another branch and back.",
+        "type": "boolean",
+        "default": false
       },
       {
         "key": "trackBuildTimes",

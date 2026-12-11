@@ -7,7 +7,7 @@ const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
-  builds: [{ id: 'gradle:/repo', tool: 'gradle', name: 'repo', relPath: '.', wrapperDir: '/repo', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: 1 }],
+  builds: [{ id: 'gradle:/repo', tool: 'gradle', name: 'repo', relPath: '.', wrapperDir: '/repo', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: 1, auto: 'on', due: false }],
   projects: [
     { name: 'repo', path: 'gradle:/repo', relPath: '.', tool: 'gradle', target: { buildId: 'gradle:/repo', module: '' }, scripts: [{ name: 'lint', command: 'gradlew lint', group: 'checks' }] },
     {
@@ -151,7 +151,7 @@ const GRADLE_SCAN: ScanResult = {
       target: { buildId: 'gradle:/repo/shop', module: 'app' }
     }
   ],
-  builds: [{ id: 'gradle:/repo/shop', tool: 'gradle', name: 'shop', relPath: 'shop', wrapperDir: '/repo/shop', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: 1 }]
+  builds: [{ id: 'gradle:/repo/shop', tool: 'gradle', name: 'shop', relPath: 'shop', wrapperDir: '/repo/shop', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: 1, auto: 'on', due: false }]
 }
 
 test('Gradle builds: build-wide tasks shown, modules collapsed until opened or searched', () => {
@@ -180,7 +180,7 @@ const MAVEN_SCAN: ScanResult = {
     { name: 'shop', path: 'maven:/repo', relPath: '.', tool: 'maven', target: { buildId: 'maven:/repo', module: '' }, scripts: [{ name: 'test', command: 'mvnw test' }, { name: 'flyway:info', command: 'mvnw -pl app flyway:info', modules: 1, module: 'shop-app' }] },
     { name: 'shop-app', path: 'maven:/repo|:app', relPath: 'app', tool: 'maven', target: { buildId: 'maven:/repo', module: 'app' }, scripts: [{ name: 'test', command: 'mvnw -pl app -am test' }] }
   ],
-  builds: [{ id: 'maven:/repo', tool: 'maven', name: 'shop', relPath: '.', wrapperDir: '/repo', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: null }]
+  builds: [{ id: 'maven:/repo', tool: 'maven', name: 'shop', relPath: '.', wrapperDir: '/repo', moduleCount: 1, missing: [], tasks: 'listed', stale: false, error: null, listedAt: null, auto: 'off', due: false }]
 }
 
 test('Maven builds: modules by their name, and the plugins that are missing', () => {
@@ -205,6 +205,33 @@ test('Gradle builds: status and errors', () => {
   assert.match(renderBody(state({ scan: fresh })), /data-action="tasks-refresh" data-build="gradle:\/repo\/shop"[^>]*>List all tasks</)
   const stale = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], stale: true }] }
   assert.match(renderBody(state({ scan: stale })), /tasks may be out of date/)
+})
+
+test('Gradle builds: what the header says while tasks load by themselves', () => {
+  const files = { tasks: 'files' as const, listedAt: null, due: true }
+  const page = (build: object, patch: Partial<PanelState> = {}) => renderBody(state({ scan: { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], ...build }] }, runner: NOTHING, ...patch }))
+  const closed = { collapsed: ['gradle:/repo/shop'] }
+  assert.match(page(files, closed), /c-group_desc">loads when opened</)
+  assert.match(page({ ...files, due: false, tasks: 'waiting' }), /c-group_desc">waiting to load…<[\s\S]*come from the build files[\s\S]*data-action="tasks-refresh"[^>]*>Load now</)
+  const loading = page({ tasks: 'loading', relPath: 'services/shop' }, closed)
+  assert.match(loading, /c-spinner[\s\S]*c-group_desc">Loading tasks… · services\/shop</)
+  assert.match(page({ tasks: 'loading' }), /this is its last list[\s\S]*data-script="deployToStaging"/, 'its tasks can still be clicked')
+
+  const failed = page({ tasks: 'error', error: null })
+  assert.match(failed, /the last time[\s\S]*>Try again<[\s\S]*data-action="tasks-automatic" data-build="gradle:\/repo\/shop" data-on="false"[^>]*>Stop loading this build automatically</)
+  assert.ok(!failed.includes('<pre>'))
+  assert.match(page({ auto: 'manual' }), /only load when you ask[\s\S]*data-on="true"[^>]*>Load automatically</)
+  assert.ok(!page({ ...files, auto: 'off', due: false }).includes('tasks-automatic'))
+})
+
+test('a search says which builds are not loaded yet, also without results', () => {
+  const files = { ...GRADLE_SCAN.builds[0], tasks: 'files' as const, listedAt: null, due: true }
+  const page = (query: string, ...builds: ScanResult['builds']) => renderBody(state({ scan: { ...GRADLE_SCAN, builds }, runner: NOTHING, query }))
+  assert.match(page('deploy', files), /^<div class="c-build_status is-note">1 build is not loaded yet[\s\S]*data-action="tasks-load"[^>]*>Load it<[\s\S]*c-build/)
+  assert.match(page('nothing has this', files, { ...files, id: 'gradle:/repo/b' }), /2 builds are not loaded yet[\s\S]*>Load them<[\s\S]*No matching tasks/)
+  assert.match(page('deploy', { ...files, tasks: 'loading', due: false }), /Loading the tasks of 1 build: more may match/)
+  assert.ok(!page('', files).includes('is-note'))
+  assert.ok(!page('deploy', GRADLE_SCAN.builds[0]).includes('is-note'))
 })
 
 const SAVED = { id: 'reset0001', name: 'Reset <DB>', line: ':app:seedDB && :app:deployToStaging' }

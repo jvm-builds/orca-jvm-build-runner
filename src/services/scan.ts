@@ -8,8 +8,9 @@ import { findGradleBuilds } from '../core/gradle'
 import { findMavenBuilds } from '../core/maven'
 import { scanFs } from '../core/node-fs'
 import type { SectionNode, SectionNodes } from '../core/sections'
-import { fingerprint, isDirectory } from '../core/tool-run'
+import { isDirectory, isSame, type FileStamp } from '../core/tool-run'
 import type { BuildInfo, SavedCommand, ScanResult, ScriptProject } from '../core/types'
+import type { IsManual } from './manual-builds'
 import { createMavenRepositories } from './maven-repository'
 import { readSettings, type Settings } from './settings'
 import type { TaskList, TaskLists } from './task-lists'
@@ -30,13 +31,25 @@ export const programFor = ({ tool, wrapperDir }: Pick<BuildDef, 'tool' | 'wrappe
 const byPlace = (a: BuildDef, b: BuildDef): number =>
   Number(b.relPath === '.') - Number(a.relPath === '.') || a.relPath.localeCompare(b.relPath) || a.tool.localeCompare(b.tool)
 
+type BuildState = Pick<BuildInfo, 'tasks' | 'stale' | 'error' | 'listedAt' | 'auto' | 'due'>
+
+type Sources = {
+  lists: TaskLists
+  /** Whether a build's tool is being asked for its tasks, or will be. */
+  listingOf: (buildId: string) => 'loading' | 'waiting' | null
+  savedCommands: () => Promise<CommandsOf>
+  manualBuilds: () => Promise<IsManual>
+}
+
 export type Scanner = ReturnType<typeof createScanner>
 
 type Found = { at: number; builds: BuildDef[] }
 
-export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists: TaskLists, savedCommands: () => Promise<CommandsOf>) => {
+export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lists, listingOf, savedCommands, manualBuilds }: Sources) => {
   /** Builds seen so far, by id, so runs and refreshes find their folder and wrapper. */
   const builds = new Map<string, BuildDef>()
+  /** The worktree each was seen in. */
+  const roots = new Map<string, string>()
   const found = new Map<string, Found>()
   const repositoryFor = createMavenRepositories()
 
@@ -45,7 +58,10 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
     const fs = scanFs()
     const defs = [...findGradleBuilds(fs, root, settings.depth), ...findMavenBuilds(fs, repositoryFor(settings.maven.args), root, settings.depth)]
     const result: Found = { at: Date.now(), builds: defs.sort(byPlace) }
-    for (const build of defs) builds.set(build.id, build)
+    for (const build of defs) {
+      builds.set(build.id, build)
+      roots.set(build.id, root)
+    }
     found.set(root, result)
     return result
   }
@@ -58,26 +74,38 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
   }
 
   /** Gradle's list is as good as the build files it was made from; Maven's goals are always those of its files. */
-  const stateOf = (build: BuildDef, list: TaskList | null, settings: Settings): Pick<BuildInfo, 'tasks' | 'stale' | 'error' | 'listedAt'> => {
-    const whole = build.tool === 'gradle' ? Boolean(list?.tasks) : build.missing.length === 0
-    const error = build.tool === 'gradle' ? (list?.error ?? null) : mavenError(build, list, settings)
+  const stateOf = (build: BuildDef, list: TaskList | null, settings: Settings, isManual: IsManual): BuildState => {
+    if (build.tool === 'maven') {
+      const error = mavenError(build, list, settings)
+      return { tasks: error ? 'error' : build.missing.length === 0 ? 'listed' : 'files', stale: false, error, listedAt: null, auto: 'off', due: false }
+    }
+    const isNow = (stamp: FileStamp): boolean => isSame(stamp, build.watchFiles, settings.compareContent)
+    const listedAt = list?.tasks ? list.listedAt : null
+    const stale = list !== null && listedAt !== null && !isNow(list)
+    const auto = !settings.autoList ? 'off' : isManual(build.id) ? 'manual' : 'on'
+    const failed = list?.failed !== undefined && isNow(list.failed)
+    const error = list?.error ?? null
     return {
-      tasks: lists.isListing(build.id) ? 'loading' : error ? 'error' : whole ? 'listed' : 'files',
-      stale: build.tool === 'gradle' && whole && list?.fingerprint !== fingerprint(build.watchFiles),
+      // One from before a restart only matters where it keeps the tasks from loading.
+      tasks: error || (failed && auto === 'on') ? 'error' : listedAt !== null ? 'listed' : 'files',
+      stale,
       error,
-      listedAt: list?.tasks ? list.listedAt : null
+      listedAt,
+      auto,
+      due: auto === 'on' && !failed && (listedAt === null || stale)
     }
   }
 
   const listTasks = async (defs: readonly BuildDef[], settings: Settings): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
-    const commandsOf = await savedCommands()
+    const [commandsOf, isManual] = await Promise.all([savedCommands(), manualBuilds()])
     const projects: ScriptProject[] = []
     const infos: BuildInfo[] = []
     for (const build of defs) {
       const list = lists.get(build.id)
       const counted = build.tool === 'maven' || Boolean(list?.tasks)
       projects.push(...buildNodes(build, list?.tasks ?? build.tasks, programLabel(programFor(build, settings)), { saved: commandsOf(build.id), counted, alsoMake: settings.alsoMake }))
-      infos.push(buildInfo(build, stateOf(build, list, settings)))
+      const listing = listingOf(build.id)
+      infos.push(buildInfo(build, { ...stateOf(build, list, settings, isManual), ...(listing ? { tasks: listing, due: false } : {}) }))
     }
     return { projects, builds: infos }
   }
@@ -98,6 +126,15 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
       if (!build) throw new Error('This build is no longer in the workspace. Refresh the panel.')
       return build
     },
+    /** The build as its files are now: looks at its worktree again. Undefined when it is gone. */
+    lookAgain: (buildId: string, settings: Settings): BuildDef | undefined => {
+      const root = roots.get(buildId)
+      return root === undefined ? undefined : look(root, settings).builds.find((one) => one.id === buildId)
+    },
+    /** The worktree a build was seen in. */
+    rootOf: (buildId: string): string | undefined => roots.get(buildId),
+    /** Whether Gradle should be asked for the build's tasks without a click, once the panel shows it open. */
+    isDue: async (build: BuildDef, settings: Settings): Promise<boolean> => stateOf(build, lists.get(build.id), settings, await manualBuilds()).due,
     /** Where the Gradle builds of a worktree are in it, as last looked at: only Gradle keeps logs to read build times from. */
     gradlePaths: (root: string): string[] => (found.get(root)?.builds ?? []).filter((build) => build.tool === 'gradle').map((build) => build.relPath),
     /** Every project of the focused worktree with every task: see trimForPanel for what the panel gets. */
@@ -112,7 +149,7 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
     lastScan: (workspaceId: string | undefined): ScanResult | null => (workspaceId && last?.workspace?.id === workspaceId ? last : null),
     /**
      * Where tasks can run in a worktree. A node takes any task: only Gradle knows them all, and it
-     * is never asked unprompted, so a pinned task shows in a new worktree as soon as its module is there.
+     * is not asked for this, so a pinned task shows in a new worktree as soon as its module is there.
      */
     nodesOf: (root: string, settings: Settings, commandsOf: CommandsOf): SectionNodes => {
       const known = found.get(root)

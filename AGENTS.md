@@ -21,6 +21,8 @@ All three checks must pass before a change is done.
 
 - **Build**: a Gradle or Maven build, with its **modules**. **Task** also means a Maven phase or goal.
 - **Listing**: asking the tool for every task (`gradlew tasks --all`). Before it, tasks come from the build files.
+- **Automatic loading**: a listing without a click, of a Gradle build the panel shows open. It is **due** when the build
+  has no list, or its build files changed.
 - **Saved command**: a command line of the person's own. Each side of `&&` is a **step**, a run of the tool of its own.
 - **Run**: one task or command started from the panel, in its own terminal.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
@@ -42,7 +44,11 @@ All three checks must pass before a change is done.
 
 Ask before changing one of these.
 
-- **Nothing runs unasked.** `gradlew` and `mvnw` run the repo's own code: never start them without the person's consent.
+- **Only a Gradle listing runs unasked.** `gradlew` and `mvnw` run the repo's own code. With "Gradle: List tasks
+  automatically" on, the default, a build's tasks are listed once the person sees it open, with no question first. Tasks
+  and Maven never start without a click, and the README says plainly what runs and how to turn it off.
+- After a failed listing, nothing is retried until the person asks or the build files change.
+- Build files are not watched: they are compared at each scan.
 - A task starts on the first click, and nothing depends on a task's name.
 - Ctrl+C and closed terminals are silent: no notification.
 - A task started in another worktree does not move Orca there.

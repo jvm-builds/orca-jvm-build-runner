@@ -25,6 +25,8 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     buildTimesDays: clampInt(settings.buildTimesDays, DAYS.min, DAYS.max, DAYS.normal),
     gradle: toolSettings(settings.gradleDistribution, settings.gradleLocalPath, settings.gradleArgs),
     maven: toolSettings(settings.mavenDistribution, settings.mavenLocalPath, settings.mavenArgs),
+    autoList: settings.listGradleTasks !== false,
+    compareContent: settings.compareContent === true,
     alsoMake: settings.mavenAlsoMake !== false,
     depth: clampInt(settings.scanDepth, 0, 4, 2),
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)

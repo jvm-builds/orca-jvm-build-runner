@@ -653,10 +653,10 @@ test('Gradle: the tasks a module gets from a shared script, once Gradle listed t
   assert.equal(readFileSync(`${home}/asked`, 'utf8'), 'asked\nasked\n', 'only anew after a failure')
 })
 
-test('a failed listing is not brought up again after a restart of Orca', async () => {
+test('while tasks only load by a click, a failed listing is not brought up again after a restart of Orca', async () => {
   const buildId = `gradle:${SHOP}`
   const stateAfterRestart = async () => {
-    const { builds } = await (await mountWorker(plugin, { host: workspaceHost('local') })).request('scripts.scan', {})
+    const { builds } = await (await mountWorker(plugin, { host: workspaceHost('local', {}, ROOT, { listGradleTasks: false }) })).request('scripts.scan', {})
     const { tasks, error } = builds.find((one) => one.id === buildId)!
     return [tasks, error]
   }
@@ -664,6 +664,129 @@ test('a failed listing is not brought up again after a restart of Orca', async (
   // Version 0.2.1 saved failures.
   writeFileSync(listFile(buildId), JSON.stringify({ version: 1, build: buildId, fingerprint: 'x', listedAt: 1, tasks: null, error: 'JAVA_HOME is not set' }))
   assert.deepEqual(await stateAfterRestart(), ['files', null])
+})
+
+/** A Gradle project of its own, whose files a test can change. They are old unless it says otherwise. */
+const ownProject = (name: string) => {
+  const root = `${CACHE}/${name}`
+  ensureDir(root)
+  const write = (text: string, age = 60_000) => {
+    writeFileSync(`${root}/build.gradle`, text)
+    const at = new Date(Date.now() - age)
+    utimesSync(`${root}/build.gradle`, at, at)
+  }
+  write('// one')
+  return { root, id: `gradle:${root}`, write }
+}
+
+const LISTS = ['Build tasks', '-----------', 'deployToStaging']
+
+/** What the panel does with a build it shows open: looks, and has it loaded when it is due. */
+const opened = async (worker: Awaited<ReturnType<typeof scanned>>, id: string) => {
+  const look = async () => {
+    const { tasks, stale, error, auto, due } = (await worker.request('scripts.scan', {})).builds.find((one) => one.id === id)!
+    return { tasks, stale, error, auto, due }
+  }
+  const before = await look()
+  const { queued } = await worker.request('tasks.load', { buildIds: [id] })
+  return { before, queued, look }
+}
+
+test('Gradle: an open build loads by itself, and again once its files changed and are still', async () => {
+  const { root, id, write } = ownProject('auto')
+  const worker = await scanned(workspaceHost('local', {}, root, { gradleDistribution: 'local', gradleLocalPath: fakeTool('gradle', 0, ...LISTS) }))
+  const first = await opened(worker, id)
+  assert.deepEqual([first.before.tasks, first.before.due, first.queued], ['files', true, true])
+  const during = await first.look()
+  assert.deepEqual([during.tasks, during.due], ['loading', false])
+  await answers(worker, 1)
+  const listed = { tasks: 'listed', stale: false, error: null, auto: 'on', due: false }
+  assert.deepEqual(await first.look(), listed)
+  assert.equal((await opened(worker, id)).queued, false, 'nothing changed')
+
+  write('// two', 4000)
+  const second = await opened(worker, id)
+  assert.deepEqual([second.before.stale, second.before.due, second.queued], [true, true, true])
+  assert.equal((await second.look()).tasks, 'waiting', 'changed 4 seconds ago')
+  // Its turn, then its answer.
+  await answers(worker, 3)
+  assert.deepEqual(await second.look(), listed)
+})
+
+test('Gradle: the setting that compares build files by content', async () => {
+  const { root, id, write } = ownProject('content')
+  const settings = { gradleDistribution: 'local', gradleLocalPath: fakeTool('gradle', 0, ...LISTS) }
+  const host = workspaceHost('local', {}, root, settings)
+  const worker = await scanned(host)
+  const { look } = await opened(worker, id)
+  await answers(worker, 1)
+  write('// one', 30_000)
+  assert.equal((await look()).stale, true)
+  host.respond('settings.get', { settings: { ...settings, compareContent: true } })
+  assert.equal((await look()).stale, false)
+  write('// two', 30_000)
+  assert.equal((await look()).stale, true)
+})
+
+test('Gradle: after a failure nothing loads by itself until the person or the build files say so', async () => {
+  const { root, id, write } = ownProject('failing')
+  const settings = { gradleDistribution: 'local', gradleLocalPath: fakeTool('gradle', 1, 'token=secret') }
+  const host = workspaceHost('local', {}, root, settings)
+  const worker = await scanned(host)
+  const { look } = await opened(worker, id)
+  await answers(worker, 1)
+  const failed = { tasks: 'error', stale: false, error: 'Gradle failed (exit code 1).\ntoken=secret', auto: 'on', due: false }
+  assert.deepEqual(await look(), failed)
+  assert.equal((await opened(worker, id)).queued, false)
+
+  const restarted = await opened(await mountWorker(plugin, { host: workspaceHost('local', {}, root, settings) }), id)
+  assert.deepEqual([restarted.before, restarted.queued], [{ ...failed, error: null }, false], 'nor after a restart of Orca')
+  assert.ok(!readFileSync(listFile(id), 'utf8').includes('secret'), 'what the build printed is not saved')
+
+  await worker.request('tasks.automatic', { buildId: id, on: false })
+  const manual = { tasks: 'files', stale: false, error: null, auto: 'manual', due: false }
+  assert.deepEqual(await look(), manual)
+  assert.equal((await opened(worker, id)).queued, false)
+  await worker.request('tasks.automatic', { buildId: id, on: true })
+  assert.deepEqual(await look(), { ...manual, auto: 'on', due: true })
+
+  assert.equal((await opened(worker, id)).queued, true)
+  await answers(worker, 2)
+  write('// fixed', 30_000)
+  host.respond('settings.get', { settings: { ...settings, gradleLocalPath: fakeTool('gradle', 0, ...LISTS) } })
+  assert.equal((await opened(worker, id)).queued, true)
+  await answers(worker, 3)
+  assert.equal((await look()).tasks, 'listed')
+})
+
+test('Gradle: a build that writes its own build files is not asked forever', async () => {
+  const { root, id } = ownProject('restless')
+  const home = fakeTool('gradle', 0, ...LISTS)
+  const tool = `${home}/bin/gradle${isWindows() ? '.bat' : ''}`
+  const plain = readFileSync(tool, 'utf8')
+  // It adds a line to the file it runs beside.
+  writeFileSync(tool, isWindows() ? `@echo // x>>build.gradle\r\n${plain}` : plain.replace('\n', '\necho "// x" >> build.gradle\n'), { mode: 0o755 })
+  const worker = await scanned(workspaceHost('local', {}, root, { gradleDistribution: 'local', gradleLocalPath: home }))
+  const { look } = await opened(worker, id)
+  await answers(worker, 1)
+  assert.equal((await look()).due, true, 'it could have been an edit')
+  await worker.request('tasks.refresh', { buildId: id })
+  await answers(worker, 2)
+  assert.equal((await look()).due, false)
+  writeFileSync(tool, plain, { mode: 0o755 })
+})
+
+test('with the setting off, and for Maven, only a click asks for the tasks', async () => {
+  const { root, id } = ownProject('by-hand')
+  const settings = { listGradleTasks: false, gradleDistribution: 'local', gradleLocalPath: fakeTool('gradle', 0, ...LISTS) }
+  const worker = await scanned(workspaceHost('local', {}, root, settings))
+  const { before, queued, look } = await opened(worker, id)
+  assert.deepEqual([before.auto, before.due, queued], ['off', false, false])
+  await worker.request('tasks.refresh', { buildId: id })
+  await answers(worker, 1)
+  assert.equal((await look()).tasks, 'listed')
+  const maven = await opened(await scanned(workspaceHost('local', {}, JAVA, MAVEN)), STORE)
+  assert.deepEqual([maven.before.auto, maven.queued], ['off', false])
 })
 
 test('Maven: why plugins are still missing after it was asked for them', async () => {

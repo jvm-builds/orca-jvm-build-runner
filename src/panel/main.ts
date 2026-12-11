@@ -18,12 +18,41 @@ const list = byId<HTMLElement>('list')
 byId('refresh').innerHTML = ICONS.refresh
 byId('search-icon').innerHTML = ICONS.search
 
+/** What the list shows: while it stays the same, new tasks must not move what the person looks at. */
+let painted = ''
+
+const ANCHORS = '.c-group_head, .c-row'
+const anchorOf = (el: HTMLElement): string => `${el.className.split(' ')[0]} ${el.dataset.key ?? el.dataset.project ?? ''}`
+
+/** The first head or row on screen, and how far it is from the top. Null at the top of the list: what comes above shows. */
+const topRow = (): { name: string; offset: number } | null => {
+  if (list.scrollTop === 0) return null
+  const top = list.getBoundingClientRect().top
+  for (const el of list.querySelectorAll<HTMLElement>(ANCHORS)) {
+    const box = el.getBoundingClientRect()
+    if (box.bottom > top) return { name: anchorOf(el), offset: box.top - top }
+  }
+  return null
+}
+
+const putBack = ({ name, offset }: { name: string; offset: number }): void => {
+  for (const el of list.querySelectorAll<HTMLElement>(ANCHORS)) {
+    if (anchorOf(el) !== name) continue
+    list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - offset
+    return
+  }
+}
+
 const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
   tabs.innerHTML = renderTabs(state)
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
   const { focused, selection } = editorBox.focus()
+  const shown = JSON.stringify([state.tab, state.query, state.scan?.workspace?.id])
+  const anchor = shown === painted ? topRow() : null
+  painted = shown
   list.innerHTML = renderBody(state)
+  if (anchor) putBack(anchor)
   editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
   keepTime()
 }
@@ -57,7 +86,23 @@ const editor = createEditor(
   }
 )
 const editorBox = createEditorBox(editor)
-const store = createStore(request, paint)
+
+/**
+ * Whether the person can see the panel. Orca keeps it running behind another sidebar tab. It says so through the page's
+ * visibility, or, where plugin pages are plain frames, only by leaving the page no room.
+ */
+const isShown = (): boolean => document.visibilityState === 'visible' && window.innerWidth > 0 && window.innerHeight > 0
+const store = createStore(request, paint, Date.now, isShown)
+const loadOpen = (): void => void store.loadOpen()
+document.addEventListener('visibilitychange', loadOpen)
+
+/** Only its return counts: every step of a resize is an event. */
+let wasShown = isShown()
+window.addEventListener('resize', () => {
+  const shown = isShown()
+  if (shown && !wasShown) loadOpen()
+  wasShown = shown
+})
 
 /** Opens the editor on a new command of a node, or on the saved one with this id. */
 const openEditor = (el: HTMLElement): void => {
@@ -87,6 +132,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   tab: (el) => {
     store.setTab(el.dataset.tab as ViewTab)
     readTimes()
+    loadOpen()
   },
   times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
@@ -105,7 +151,9 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   'editor-close': () => editor.close(),
   'command-edit': openEditor,
   'command-remove': (el) => store.removeCommand(el.dataset.id ?? ''),
-  'tasks-refresh': (el) => store.refreshTasks(el.dataset.build ?? '')
+  'tasks-refresh': (el) => store.refreshTasks(el.dataset.build ?? ''),
+  'tasks-load': () => store.loadSearched(),
+  'tasks-automatic': (el) => store.setAutomatic(el.dataset.build ?? '', el.dataset.on === 'true')
 }
 
 const dispatch = (target: EventTarget | null): void => {
@@ -158,13 +206,14 @@ const show = (tab: ViewTab): void => {
   search.value = ''
   store.show(tab)
   readTimes()
+  loadOpen()
 }
 orca.plugin.on('panel.show', ({ tab }) => show(tab))
 void orca.plugin.request('panel.tab').then(
   ({ tab }) => tab && show(tab),
   () => undefined
 )
-// A build tool finished (or failed) listing a build's tasks: show them.
+// A build tool finished (or failed) listing a build's tasks, or started after a wait: show it.
 orca.plugin.on('tasks.changed', () => {
   refreshSoon()
   void editor.refresh()

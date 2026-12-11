@@ -58,7 +58,7 @@ test('a Maven build: the phases in the order they run, then the goals; modules g
 })
 
 test('the summary of a build names the plugins that are missing', () => {
-  const state = { tasks: 'files' as const, stale: false, error: null, listedAt: null }
+  const state = { tasks: 'files' as const, stale: false, error: null, listedAt: null, auto: 'on' as const, due: true }
   assert.deepEqual(buildInfo(JAVA, state), { id: JAVA.id, tool: 'maven', name: 'shop', relPath: 'shop', wrapperDir: null, moduleCount: 2, missing: ['exec-maven-plugin'], ...state })
   assert.deepEqual(buildInfo(SHOP, state).missing, [])
 })

@@ -2,7 +2,7 @@
 // What must survive a restart (runs, usage counts, pins, saved commands) lives in orca.storage.
 import { tmpdir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { taskWords } from './core/build'
+import { taskWords, type BuildDef } from './core/build'
 import { buildCommand, listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
@@ -11,7 +11,7 @@ import { finishNotice, isFinished, nameOf, withExitFile } from './core/run-statu
 import { scriptKey } from './core/runner-state'
 import { buildSections } from './core/sections'
 import { statusItem } from './core/status-item'
-import { isDirectory, isWindows } from './core/tool-run'
+import { isDirectory, isWindows, quietIn } from './core/tool-run'
 import type { LastRun, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
 import { expandKey, type Worktree } from './core/worktrees'
 import type { LineInput } from './protocol'
@@ -22,6 +22,8 @@ import { createCommandHelp } from './services/command-help'
 import { commandsOf, createCommands } from './services/commands'
 import { createExitFiles } from './services/exit-files'
 import { createFavorites } from './services/favorites'
+import { createListingQueue } from './services/listing-queue'
+import { createManualBuilds } from './services/manual-builds'
 import { createPanelOpener } from './services/orca-cli'
 import { createRuns, isRun } from './services/runs'
 import { createScanner, programFor, type CommandsOf } from './services/scan'
@@ -34,6 +36,9 @@ const FRESH_MS = 30_000
 
 /** A panel that loads this soon after a click on the status bar was opened by it. */
 const CLICK_MS = 20_000
+
+/** Build files must be still for this long before Gradle is asked about them without a click. */
+const SETTLE_MS = 5000
 
 /** What to start: a run without what only starting it gives. */
 type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step'>
@@ -51,14 +56,47 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   const commands = createCommands(orca, workspaces.all)
   const last = createCell<LastRun | null>(orca, 'lastRun', (raw) => (isRun(raw) ? raw : null))
   const exits = createExitFiles(cacheDir())
-  const lists = createTaskLists(orca, cacheDir(), (buildId) => orca.panels.post('tasks.changed', { buildId }))
+  const manual = createManualBuilds(orca, workspaces.all)
+  const lists = createTaskLists(orca, cacheDir())
+  const tasksChanged = (buildId: string): void => orca.panels.post('tasks.changed', { buildId })
   const help = createCommandHelp(lists)
   const buildLogs = createBuildLogs()
   const savedCommands = async (): Promise<CommandsOf> => {
     const [saved, worktrees] = await Promise.all([commands.list(), workspaces.all()])
     return (buildId) => commandsOf(saved, buildId, worktrees)
   }
-  const scanner = createScanner(orca, workspaces, lists, savedCommands)
+
+  const askTool = (build: BuildDef, settings: Settings): Promise<void> => {
+    // Modules that only a profile brings can have plugins of their own.
+    const profiles = build.tool === 'maven' ? [...new Set(build.modules.flatMap((one) => one.profile ?? []))] : []
+    return lists.ask(build, listCommand(programFor(build, settings), isWindows(), settings[build.tool].args, profiles), settings.shell)
+  }
+
+  /** Asks Gradle about a build whose turn it is. Files and settings can have changed since it was put in line. */
+  const listGradle = async (id: string, asked: boolean): Promise<void> => {
+    try {
+      const settings = await readSettings(orca)
+      const build = scanner.lookAgain(id, settings)
+      if (build && (asked || (await scanner.isDue(build, settings)))) await askTool(build, settings)
+    } catch (error) {
+      orca.log(`listing the tasks of ${id} failed: ${String(error)}`)
+    }
+  }
+
+  const queue = createListingQueue({
+    run: listGradle,
+    quietIn: (id) => {
+      const build = scanner.build(id)
+      return build.tool === 'gradle' ? quietIn(build.watchFiles, SETTLE_MS, Date.now()) : 0
+    },
+    changed: tasksChanged
+  })
+  const scanner = createScanner(orca, workspaces, {
+    lists,
+    listingOf: (id) => queue.stateOf(id) ?? (lists.isListing(id) ? 'loading' : null),
+    savedCommands,
+    manualBuilds: manual.read
+  })
 
   const notify = async (ended: RunEntry[]): Promise<void> => {
     const { notify: when } = await readSettings(orca)
@@ -83,7 +121,10 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     },
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
-  close = async () => Promise.all([runs.close(), favorites.flush(), commands.flush(), last.flush()])
+  close = async () => {
+    queue.close()
+    return Promise.all([runs.close(), favorites.flush(), commands.flush(), last.flush(), manual.flush()])
+  }
 
   const readState = async (): Promise<RunnerState> => {
     // The panel asks for a scan and the state together: the sections use what that scan finds.
@@ -133,6 +174,10 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   runs.watch()
   orca.settings.onDidChange(() => {
     scanner.forget()
+    void readSettings(orca).then(
+      ({ autoList }) => autoList || queue.drop(() => false),
+      (error) => orca.log(`reading the settings failed: ${String(error)}`)
+    )
     void publish().catch((error) => orca.log(`applying the settings failed: ${String(error)}`))
   })
 
@@ -227,6 +272,8 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
 
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
     const { projects, ...scan } = scanner.lastScan(view?.sameScanOf) ?? (await scanner.scan())
+    // Nobody looks at the builds of a worktree the person left.
+    queue.drop((id) => scanner.rootOf(id) === scan.workspace?.path)
     const trimmed = trimForPanel(projects, view ?? {})
     return { ...scan, projects: trimmed.projects, ...(trimmed.truncated ? { truncated: true } : {}) }
   })
@@ -285,11 +332,23 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
 
   orca.panels.handle('tasks.refresh', async ({ buildId }) => {
     const build = scanner.build(buildId)
-    const settings = await readSettings(orca)
-    // Modules that only a profile brings can have plugins of their own.
-    const profiles = build.tool === 'maven' ? [...new Set(build.modules.flatMap((one) => one.profile ?? []))] : []
-    lists.request(build, listCommand(programFor(build, settings), isWindows(), settings[build.tool].args, profiles), settings.shell)
+    if (build.tool === 'gradle') queue.add([buildId], true)
+    else if (!lists.isListing(buildId)) void askTool(build, await readSettings(orca)).then(() => tasksChanged(buildId))
     return { listing: true }
+  })
+
+  orca.panels.handle('tasks.load', async ({ buildIds, asked = false }) => {
+    const settings = await readSettings(orca)
+    const due: string[] = []
+    for (const id of buildIds) if (await scanner.isDue(scanner.build(id), settings)) due.push(id)
+    queue.add(due, asked)
+    return { queued: due.length > 0 }
+  })
+
+  orca.panels.handle('tasks.automatic', async ({ buildId, on }) => {
+    await manual.set(scanner.build(buildId).id, !on)
+    lists.forgive(buildId)
+    return { on }
   })
 
   orca.panels.handle('build.times', async () => {

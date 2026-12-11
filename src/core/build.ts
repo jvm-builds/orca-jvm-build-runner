@@ -138,7 +138,7 @@ export const buildNodes = (build: BuildDef, tasks: ModuleTasks, launcher: string
 }
 
 /** The build summary the panel shows on the build's header. */
-export const buildInfo = (build: BuildDef, state: Pick<BuildInfo, 'tasks' | 'stale' | 'error' | 'listedAt'>): BuildInfo => ({
+export const buildInfo = (build: BuildDef, state: Pick<BuildInfo, 'tasks' | 'stale' | 'error' | 'listedAt' | 'auto' | 'due'>): BuildInfo => ({
   id: build.id,
   tool: build.tool,
   name: build.name,

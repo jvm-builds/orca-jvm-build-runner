@@ -37,6 +37,44 @@ test('refresh loads the scan and runner state', async () => {
   assert.ok(seen.length > 0)
 })
 
+const BUILD = { tool: 'gradle' as const, relPath: '.', wrapperDir: '/repo', missing: [], tasks: 'files' as const, stale: false, error: null, listedAt: null, auto: 'on' as const, due: true }
+const BUILDS: ScanResult = {
+  ...SCAN,
+  builds: [
+    { ...BUILD, id: 'gradle:/repo', name: 'repo', moduleCount: 1 },
+    { ...BUILD, id: 'gradle:/repo/big', name: 'big', moduleCount: 40 },
+    { ...BUILD, id: 'gradle:/repo/done', name: 'done', moduleCount: 1, tasks: 'listed', listedAt: 1, due: false }
+  ]
+}
+
+test('only builds the person sees open load by themselves', async () => {
+  const { calls, request } = fakeBridge({ 'scripts.scan': BUILDS, 'runner.state': EMPTY, 'tasks.load': { queued: false } })
+  let shown = false
+  const store = createStore(request, () => {}, Date.now, () => shown)
+  const loads = () => calls.filter(([name]) => name === 'tasks.load').map(([, input]) => input)
+  await store.refresh()
+  assert.deepEqual(loads(), [], 'the panel is hidden')
+  shown = true
+  store.setTab('frequent')
+  await store.loadOpen()
+  assert.deepEqual(loads(), [], 'another tab')
+  store.setTab('all')
+  store.setQuery('deploy')
+  await store.loadOpen()
+  assert.deepEqual(loads(), [{ buildIds: ['gradle:/repo'], asked: false }], 'a search does not open the big one')
+  await store.toggleProject('gradle:/repo/big')
+  assert.deepEqual(loads()[1], { buildIds: ['gradle:/repo', 'gradle:/repo/big'], asked: false })
+})
+
+test('a search can load the builds it knows little of', async () => {
+  const answers = { 'scripts.scan': BUILDS, 'runner.state': EMPTY, 'tasks.load': { queued: false } }
+  const { calls, request } = fakeBridge(answers)
+  const store = createStore(request, () => {}, Date.now, () => false)
+  await store.refresh()
+  await store.loadSearched()
+  assert.deepEqual(calls.at(-1), ['tasks.load', { buildIds: ['gradle:/repo', 'gradle:/repo/big'], asked: true }])
+})
+
 test('row click runs an idle task and focuses a running one', async () => {
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY, 'script.run': RUNNING, 'script.focus': RUNNING })
   const store = createStore(request, () => {})

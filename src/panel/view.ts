@@ -9,10 +9,7 @@ import { askButton, empty, endText, esc, iconButton, listAllButton } from './htm
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
 import { timesView } from './times-view'
-import type { PanelState, ViewTab } from './store'
-
-/** A build with more modules than this starts collapsed. */
-const OPEN_BUILD_MAX_MODULES = 10
+import { isBuildOpen, unloadedBuilds, type PanelState, type ViewTab } from './store'
 
 /** The grey text of a row: the steps of a saved command, else the task's group and which modules have it. */
 const describe = (script: ScriptInfo, tool: Tool): string =>
@@ -72,9 +69,7 @@ const rows = (project: ScriptProject, marks: Marks, scripts = project.scripts): 
     })
     .join('')
 
-/** Open unless the person flipped it; `defaultOpen` false for modules and big builds. */
-const isOpen = (state: PanelState, id: string, defaultOpen: boolean): boolean =>
-  state.query.trim() !== '' || defaultOpen !== state.collapsed.includes(id)
+const isSearching = (state: PanelState): boolean => state.query.trim() !== ''
 
 const headButton = (icon: IconName, action: string, label: string, data: string): string =>
   `<button class="c-row_btn" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
@@ -89,40 +84,84 @@ const pluginsText = (names: readonly string[]): string =>
 /** What the panel says about a build's task list: on the header and, at more length, above the tasks. */
 type ListTexts = Record<Exclude<BuildInfo['tasks'], 'listed'>, { head: string; text: (build: BuildInfo) => string }>
 
+/** What can be clicked until Gradle answers. */
+const meanwhile = ({ listedAt }: BuildInfo): string => (listedAt ? 'Until it answers, this is its last list.' : 'Until it answers, the tasks come from the build files.')
+
 const LIST_TEXTS: Record<Tool, ListTexts> = {
   gradle: {
     files: { head: 'tasks from build files', text: () => 'Basic tasks, read from the build files.' },
-    loading: { head: 'loading tasks…', text: () => 'Asking Gradle for every task… The tasks below come from the build files until it answers.' },
+    waiting: { head: 'waiting to load…', text: (build) => `Gradle will be asked for every task: one build at a time, once the build files are still. ${meanwhile(build)}` },
+    loading: { head: 'Loading tasks…', text: (build) => `Asking Gradle for every task… ${meanwhile(build)}` },
     error: {
       head: 'task listing failed',
-      text: (build) => `<strong>Gradle could not list the tasks.</strong> ${build.listedAt ? 'Showing the last list.' : 'Showing tasks from the build files.'}`
+      text: (build) =>
+        `<strong>Gradle could not list the tasks${build.error ? '' : ' the last time'}.</strong> ${build.listedAt ? 'Showing the last list.' : 'Showing tasks from the build files.'}${build.auto === 'on' ? ' It is not asked again until you say so, or the build files change.' : ''}`
     }
   },
   maven: {
     files: { head: 'some goals missing', text: ({ missing }) => `The goals of ${pluginsText(missing)} are not listed: Maven has not downloaded ${missing.length === 1 ? 'it' : 'them'} yet.` },
-    loading: { head: 'loading goals…', text: () => 'Maven is downloading the missing plugins… Their goals show once it is done.' },
+    // Maven never waits: it is only asked when the person clicks.
+    waiting: { head: 'waiting to load…', text: () => '' },
+    loading: { head: 'Loading goals…', text: () => 'Maven is downloading the missing plugins… Their goals show once it is done.' },
     error: { head: 'some goals missing', text: ({ missing }) => `<strong>Maven did not bring every plugin.</strong> The goals of ${pluginsText(missing)} are not listed.` }
   }
 }
 
+const automaticButton = (build: BuildInfo, on: boolean, text: string): string =>
+  `<button class="c-link_btn" data-action="tasks-automatic" data-build="${esc(build.id)}" data-on="${on}" title="For this build, in all worktrees of the project">${text}</button>`
+
 const buildStatus = (build: BuildInfo): string => {
-  if (build.tasks === 'listed') return build.stale ? '<div class="c-build_status">The build files changed: tasks may be out of date. Click ↻ to ask Gradle again.</div>' : ''
-  const text = LIST_TEXTS[build.tool][build.tasks].text(build)
-  if (build.tasks === 'error') return `<div class="c-build_status is-danger">${text} ${listAllButton(build.tool, build.id, 'Try again')}<pre>${esc(build.error ?? '')}</pre></div>`
-  return `<div class="c-build_status">${text}${build.tasks === 'files' ? ` ${listAllButton(build.tool, build.id)}` : ''}</div>`
+  const { tool, id, tasks } = build
+  const again = build.auto === 'manual' ? automaticButton(build, true, 'Load automatically') : ''
+  if (tasks === 'listed') {
+    const stale = build.stale ? 'The build files changed: tasks may be out of date. Click ↻ to ask Gradle again.' : ''
+    const text = stale || (again && 'The tasks of this build only load when you ask.')
+    return text ? `<div class="c-build_status">${[text, again].filter(Boolean).join(' ')}</div>` : ''
+  }
+  const text = LIST_TEXTS[tool][tasks].text(build)
+  if (tasks === 'error') {
+    const stop = build.auto === 'on' ? automaticButton(build, false, 'Stop loading this build automatically') : again
+    const output = build.error ? `<pre>${esc(build.error)}</pre>` : ''
+    return `<div class="c-build_status is-danger">${text}<div class="c-build_choices">${listAllButton(tool, id, 'Try again')}${stop}</div>${output}</div>`
+  }
+  const buttons = tasks === 'files' ? [listAllButton(tool, id), again] : tasks === 'waiting' ? [listAllButton(tool, id, 'Load now')] : []
+  return `<div class="c-build_status">${[text, ...buttons].filter(Boolean).join(' ')}</div>`
+}
+
+const SPINNER = '<span class="c-spinner" aria-hidden="true"></span>'
+
+/** What the header says about the task list, open or closed. */
+const listHead = (state: PanelState, build: BuildInfo): string => {
+  if (build.tasks === 'listed') return build.stale ? 'out of date' : ''
+  if (build.tasks === 'files' && build.due && !isBuildOpen(state, build)) return 'loads when opened'
+  return LIST_TEXTS[build.tool][build.tasks].head
+}
+
+/** A search only finds what is loaded: says which builds are not, above the results. */
+const searchNote = (builds: readonly BuildInfo[]): string => {
+  const unloaded = unloadedBuilds(builds).length
+  const coming = builds.filter((build) => build.listedAt === null && build.tool === 'gradle' && (build.tasks === 'loading' || build.tasks === 'waiting')).length
+  const named = (count: number): string => (count === 1 ? '1 build' : `${count} builds`)
+  if (unloaded > 0) {
+    const text = unloaded === 1 ? '1 build is not loaded yet: only its basic tasks are searched.' : `${unloaded} builds are not loaded yet: only their basic tasks are searched.`
+    return `<div class="c-build_status is-note">${text} <button class="c-link_btn" data-action="tasks-load" title="Asks Gradle for every task, one build at a time">Load ${unloaded === 1 ? 'it' : 'them'}</button></div>`
+  }
+  return coming > 0 ? `<div class="c-build_status is-note">${SPINNER}Loading the tasks of ${named(coming)}: more may match.</div>` : ''
 }
 
 const buildSection = (state: PanelState, build: BuildInfo, nodes: ScriptProject[], marks: Marks, searching: boolean): string => {
   const [wide, ...modules] = nodes
   if (!wide) return ''
-  const open = isOpen(state, wide.path, build.moduleCount <= OPEN_BUILD_MAX_MODULES)
-  const listStatus = build.stale ? 'out of date' : build.tasks === 'listed' ? '' : LIST_TEXTS[build.tool][build.tasks].head
+  const open = searching || isBuildOpen(state, build)
+  const loading = build.tasks === 'loading'
   const folder = build.relPath === '.' || build.relPath === build.name ? '' : build.relPath
-  const status = [folder, build.wrapperDir ? '' : 'no wrapper', listStatus].filter(Boolean).join(' · ')
+  const about = [folder, build.wrapperDir ? '' : 'no wrapper']
+  // A narrow sidebar cuts the end off: what goes on comes first.
+  const status = (loading ? [listHead(state, build), ...about] : [...about, listHead(state, build)]).filter(Boolean).join(' · ')
   const buildData = `data-build="${esc(build.id)}"`
   const moduleHtml = modules
     .map((module) => {
-      const moduleOpen = isOpen(state, module.path, false)
+      const moduleOpen = searching || state.collapsed.includes(module.path)
       return `
         <section class="c-group c-module${moduleOpen ? ' is-open' : ''}">
           <div class="c-group_head" role="button" tabindex="0" data-action="toggle" data-project="${esc(module.path)}" aria-expanded="${moduleOpen}" title="${esc(module.relPath)}">
@@ -148,6 +187,7 @@ const buildSection = (state: PanelState, build: BuildInfo, nodes: ScriptProject[
         <span class="c-group_chev">${ICONS.chevron}</span>
         <span class="c-group_icon">${TOOL_ICONS[build.tool]}</span>
         <span class="c-group_name">${esc(build.name)}</span>
+        ${loading ? SPINNER : ''}
         <span class="c-group_desc">${esc(status || build.tool)}</span>
         <span class="c-group_actions">
           ${again ? headButton('refresh', 'tasks-refresh', build.tool === 'gradle' ? 'Ask Gradle for every task again' : 'Have Maven download the missing plugins again', buildData) : ''}
@@ -165,7 +205,7 @@ const isWide = (project: ScriptProject): boolean => project.target.module === ''
 
 const allView = (state: PanelState, marks: Marks): string => {
   const { projects = [], builds = [], truncated } = state.scan ?? {}
-  const searching = state.query.trim() !== ''
+  const searching = isSearching(state)
   // Modules carry only the tasks the worker sent: those of open ones, and what the search matches.
   const found = filterProjects(projects, state.query)
   const html = builds.map((build) => {
@@ -177,9 +217,10 @@ const allView = (state: PanelState, marks: Marks): string => {
     return head ? buildSection(state, build, [head, ...nodes.filter((node) => !isWide(node))], marks, searching) : ''
   })
   if (truncated) html.push('<div class="c-build_status">Too many matches: some module tasks are not shown. Refine the search or open a module.</div>')
-  if (html.some(Boolean)) return html.join('')
+  if (searching) html.unshift(searchNote(builds))
+  if (html.slice(searching ? 1 : 0).some(Boolean)) return html.join('')
   return searching
-    ? empty('No matching tasks', 'Try another name, command or task group.')
+    ? html[0] + empty('No matching tasks', 'Try another name, command or task group.')
     : empty('No Gradle or Maven build found', 'There is no settings.gradle, build.gradle or pom.xml here, as deep as the setting "Folder scan depth" looks.')
 }
 

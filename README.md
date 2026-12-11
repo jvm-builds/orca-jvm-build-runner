@@ -27,7 +27,8 @@
 - 🌿 **By worktree**: pins, counts and commands are shared by all worktrees of a project, and you can run or stop a task in another one without leaving yours
 - ⏱️ **Build times** (experiment, Gradle only, off by default): how long you waited for this project's builds
 - 🧰 **Your Gradle, your Maven**: the build's wrapper (`gradlew`, `mvnw`) or a local installation, with your extra arguments; bash, zsh or PowerShell
-- 🛡️ **Nothing runs unasked**: the plugin never starts a repository's Gradle or Maven without a click
+- 📋 **Every Gradle task, by itself**: a build's tasks load when you open it and again when its build files changed. This
+  runs the build's own code without a click: [read this](#loading-gradles-tasks) before you open a repository you do not trust
 
 ## 🚀 Install
 
@@ -54,9 +55,9 @@ orca plugin install jvm-builds/orca-jvm-build-runner --approve <fingerprint>
 1. Open a workspace (a Git worktree or folder) that contains a Gradle or Maven build.
 2. Click the **JVM Builds** icon in Orca's right sidebar.
 3. In the All tab, click a task (or press <kbd>Enter</kbd> on it) to run it.
-4. Some builds offer more. With Gradle, **List all tasks** shows all of them instead of the basic ones. With Maven,
-   **List all goals** is there when plugins of the build were never downloaded. Both run the build's own code: only do it
-   for builds you trust.
+4. Gradle builds load all their tasks while you look at them: see [Loading Gradle's tasks](#loading-gradles-tasks). Maven
+   builds offer **List all goals** when some of their plugins were never downloaded. Both run the build's own code: only
+   do it for builds you trust.
 
 On this page, a *task* is also a phase or a goal of Maven.
 
@@ -85,6 +86,33 @@ What a click runs, which the row's tooltip says too:
 | Gradle task | `gradlew build`: every module that has it | `gradlew :app:build` |
 | Maven phase | `mvnw test`: every module | `mvnw -pl app -am test`: the module, and those it needs |
 | Maven goal | `mvnw -pl api,app flyway:migrate`: the modules that have it | `mvnw -pl app flyway:migrate` |
+
+### Loading Gradle's tasks
+
+Only Gradle knows every task of a build. The plugin asks it when the panel shows the build open in the All tab, and again
+when the build files changed. A search opens builds too, but loads none.
+
+> **This runs the repository's own code without a click**: its `gradlew`, `settings.gradle` and build scripts, with the
+> environment variables of your shell. The same goes for the branches and worktrees you open. Turn
+> **Gradle: List tasks automatically** off before you open a repository you do not trust: Gradle is then only asked when
+> you click **List all tasks**.
+
+The build's header says where it is, also when the build is closed:
+
+| Header | Meaning |
+| --- | --- |
+| `loads when opened` | Gradle was not asked yet |
+| `waiting to load…` | Another build comes first, or the build files changed less than 5 seconds ago. **Load now** puts it first |
+| a spinner, `Loading tasks…` | Gradle is listing the tasks |
+| `out of date` | The build files changed since |
+| `task listing failed` | The build shows Gradle's error |
+
+- The basic tasks, or those of the last list, stay there to click until the new list arrives.
+- While you search, a line above the results says how many builds are not loaded yet. **Load them** does it.
+- After a failure, Gradle is not asked again until you click **Try again** or the build files change, not even after a
+  restart of Orca. **Stop loading this build automatically** is for that build in all worktrees of the project;
+  **Load automatically** on the build takes it back.
+- Maven is never asked without a click, as its **List all goals** downloads plugins.
 
 ### Maven's phases and goals
 
@@ -169,6 +197,8 @@ deletes its logs after 14.
 | Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every run and task listing, e.g. `--offline` | empty |
+| Gradle: List tasks automatically | Ask Gradle for every task of a build when the panel shows it open, and again when its build files changed. This runs the build's own code without a click. Off: only with **List all tasks** | on |
+| Gradle: Compare build files by content | Build files count as changed when their content did, not only their modification time: switching to a branch and back then asks nothing | off |
 | Gradle: Track build times | Show how long this project's builds took, at the end of the Frequent tab | off |
 | Gradle: Days of build times | How many days they go back, today included (2 to 14) | 7 |
 | Maven: Distribution | `Wrapper (mvnw)` or `Local installation` | `Wrapper` |
@@ -200,8 +230,20 @@ Folders such as `build`, `out`, `target`, `node_modules` and hidden ones are nev
 `clean`, `test`, `bootRun` / `run` when the Spring Boot / `application` plugin is applied, and tasks declared
 with `tasks.register(...)` / `task x` in the build file, `gradle/*.gradle` and `buildSrc`. **List all tasks** runs
 `gradlew tasks --all --console=plain -q` in the background (in the build folder, stopped after 5 minutes); the result
-is kept. When the build files change, the build says the tasks may be out of date; click ↻ on it to ask Gradle again.
-If Gradle fails, its error shows on the build, next to **Try again**.
+is kept. ↻ on the build asks Gradle again. If Gradle fails, its error shows on the build, next to **Try again**.
+
+**Loading them by itself.** With **Gradle: List tasks automatically** on, the panel names the builds it shows open, and
+the worker does the same as **List all tasks** for those without a list, or whose build files changed since.
+
+- One build at a time, so that a workspace with many builds does not start many Gradle daemons. A click goes first. When
+  you go to another worktree, those still waiting are dropped.
+- The build files are the settings and build files of all modules, `gradle.properties`, `gradle/libs.versions.toml`,
+  `gradle/*.gradle` and the build file of `buildSrc`. They must be still for 5 seconds, so that a branch switch or a
+  series of edits asks once.
+- The plugin does not watch them: it looks when you switch workspace or branch, when terminals open or close, and when
+  you click ↻.
+- A build that writes its own build files would look changed after every listing: after the second time in a row, the
+  plugin takes them as they are.
 
 **Finding Maven's goals.** The plugin reads the poms as Maven does, parents included, and then what each plugin says of
 itself in its jar, in Maven's local repository. Maven does not run for that. A plugin that was never downloaded has
@@ -217,7 +259,7 @@ nearest one in a parent folder up to the workspace root. Commands run from the b
 With **Distribution** set to *Local installation*, or for a build without a wrapper, the plugin uses the
 **Local installation** of that tool, or `gradle` / `mvn` from the PATH.
 
-**Finding Java.** Tasks run in your terminals, with all that your shell sets up. **List all tasks** and **List all goals**
+**Finding Java.** Tasks run in your terminals, with all that your shell sets up. Listing tasks and **List all goals**
 run outside of them, but with the same environment variables: the plugin starts your shell in the background, as a
 terminal does, and reads its `PATH`, `JAVA_HOME` and the rest from it. A Java that works in your terminals is found there
 too. On Windows that is Git Bash or PowerShell, whichever **Terminal: Shell syntax** names, elsewhere your login shell.
@@ -239,8 +281,8 @@ are done to `<id>.step`.
 
 **Files it keeps.** In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under
 `orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `tasks/` what Gradle or
-Maven answered, one file per build, deleted after 90 days. You can delete the folder at any time: Gradle builds then ask
-for **List all tasks** again.
+Maven answered, one file per build, deleted after 90 days. When Gradle failed, only that it did is kept, not what it printed.
+You can delete the folder at any time: Gradle's tasks are then listed anew.
 
 ## 🔐 Permissions
 
@@ -250,11 +292,12 @@ for **List all tasks** again.
 | `workspace:write` | Go to a task's terminal |
 | `terminal:send` | Open a terminal that runs the task, and close it on stop or restart |
 | `notifications:show` | Tell you when a task finished |
-| `storage:own` | Keep runs, run counts, pins and your commands |
+| `storage:own` | Keep runs, run counts, pins, your commands, and the builds not to load automatically |
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
-local repository. It runs Gradle or Maven itself only when you click **List all tasks** or **List all goals**. It then
+local repository. It runs Gradle itself to list the tasks of the builds you open in the panel, without a click unless you
+turn **Gradle: List tasks automatically** off. It runs Maven itself only when you click **List all goals**. It then
 starts your shell to read your environment variables, as Orca hands few of them to plugins, and passes them on to
 Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
 saved or logged. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times**
@@ -290,6 +333,8 @@ src/
   services/               the worker's side effects
     scan.ts               the builds of the workspace
     task-lists.ts         what Gradle or Maven answered when asked for every task
+    listing-queue.ts      which Gradle builds are asked, one at a time
+    manual-builds.ts      the builds not to load automatically, kept once per project
     tool-env.ts           the environment variables they get for that
     maven-repository.ts   Maven's local repository: poms and plugins
     jar.ts                reads one file out of a jar

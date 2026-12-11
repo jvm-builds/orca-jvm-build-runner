@@ -49,10 +49,11 @@ export type ScriptProject = {
 }
 
 /**
- * What a build's task list is: 'listed' when it is whole. Gradle's is made of the usual tasks ('files') until the
- * person asks Gradle for the first time; Maven's is whole once Maven has downloaded the plugins.
+ * What a build's task list is: 'listed' when it is whole. Gradle's is made of the usual tasks ('files') until Gradle
+ * is asked for the first time; Maven's is whole once Maven has downloaded the plugins. 'waiting': Gradle will be asked,
+ * after another build or once the build files are still.
  */
-export type TaskSource = 'files' | 'loading' | 'listed' | 'error'
+export type TaskSource = 'files' | 'waiting' | 'loading' | 'listed' | 'error'
 
 /** One build of the workspace; its nodes are the ScriptProjects whose target.buildId is `id`. */
 export type BuildInfo = {
@@ -68,7 +69,11 @@ export type BuildInfo = {
   missing: string[]
   /** The build files changed since Gradle last listed the tasks. */
   stale: boolean
-  /** Why the last task listing failed: message and the end of the output. */
+  /** Whether the tasks load by themselves: 'off' by the setting, and for Maven; 'manual' when the person stopped it for this build. */
+  auto: 'on' | 'off' | 'manual'
+  /** They should load now, if the panel shows the build open. */
+  due: boolean
+  /** Why the last task listing failed: message and the end of the output. Null for a failure from before Orca last started. */
   error: string | null
   /** When Gradle last listed the tasks (ms), or null. */
   listedAt: number | null

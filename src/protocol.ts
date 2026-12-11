@@ -24,8 +24,15 @@ declare module 'orca' {
     'usage.clear': { output: RunnerState }
     /** The tab a panel that just loaded must show: 'frequent' when a click on the status bar opened it. */
     'panel.tab': { output: { tab: 'frequent' | null } }
-    /** Has Gradle list every task of a build, or Maven download the plugins that are missing, in the background; `tasks.changed` follows. */
+    /** The person has Gradle list every task of a build, or Maven download the plugins that are missing, in the background; `tasks.changed` follows. */
     'tasks.refresh': { input: { buildId: string }; output: { listing: boolean } }
+    /**
+     * The panel shows these builds open: Gradle is asked for the tasks of those that are due, one build at a time.
+     * `asked`: the person clicked for it. `queued` says whether any was due; `tasks.changed` follows for each.
+     */
+    'tasks.load': { input: { buildIds: string[]; asked?: boolean }; output: { queued: boolean } }
+    /** Whether a Gradle build's tasks load by themselves, in every worktree of its project. Forgets an earlier failure. */
+    'tasks.automatic': { input: { buildId: string; on: boolean }; output: { on: boolean } }
     /** How long the project's Gradle builds took, from Gradle's logs; null while the setting is off, or without a Gradle build. */
     'build.times': { output: BuildTimes | null }
     /** What the command editor shows for the line typed so far. The build tool is not asked. */
@@ -41,7 +48,7 @@ declare module 'orca' {
     'panel.show': { tab: 'frequent' }
     /** Posted to every open panel after any change to runs, pins or usage. */
     'runner.changed': RunnerState
-    /** Posted when `tasks.refresh` is done, or failed. */
+    /** Posted when a build tool answered or failed, and when Gradle is asked after a wait. */
     'tasks.changed': { buildId: string }
   }
 }

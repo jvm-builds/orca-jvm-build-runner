@@ -2,7 +2,7 @@
 import type { PluginBridgeApi } from 'orca/host'
 import type { BuildTimes } from '../core/build-times'
 import type { ViewRequest } from '../core/filter'
-import type { RunnerState, ScanResult, ScriptProject } from '../core/types'
+import type { BuildInfo, RunnerState, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running'
 
@@ -24,6 +24,16 @@ export type PanelState = {
   timesOpen: boolean
 }
 
+/** A build with more modules than this starts closed. */
+const OPEN_BUILD_MAX_MODULES = 10
+
+/** Whether the person has a build open; a search shows closed ones open too. Its id is that of its build-wide node. */
+export const isBuildOpen = ({ collapsed }: Pick<PanelState, 'collapsed'>, { id, moduleCount }: Pick<BuildInfo, 'id' | 'moduleCount'>): boolean =>
+  moduleCount <= OPEN_BUILD_MAX_MODULES !== collapsed.includes(id)
+
+/** The builds whose tasks load once they are opened: a search only knows their basic ones. */
+export const unloadedBuilds = (builds: readonly BuildInfo[]): BuildInfo[] => builds.filter((build) => build.due && build.listedAt === null)
+
 /** How long a second click is waited for. */
 const ASK_MS = 4000
 
@@ -34,7 +44,8 @@ type Request = PluginBridgeApi['request']
 
 export const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
-export const createStore = (request: Request, onChange: (state: PanelState) => void, now: () => number = Date.now) => {
+/** `isShown` says whether the person can see the panel: Orca keeps it running while it is hidden. */
+export const createStore = (request: Request, onChange: (state: PanelState) => void, now: () => number = Date.now, isShown: () => boolean = () => true) => {
   let state: PanelState = {
     scan: null,
     runner: { runs: [], pins: [], sections: [] },
@@ -102,6 +113,21 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       return seq === scanSeq ? { scan, runner, loading: false } : {}
     })
     scanning--
+    await loadOpen()
+  }
+
+  /** Has the worker load the tasks of these builds, then shows that they are on their way. */
+  const load = async (buildIds: string[], asked: boolean): Promise<void> => {
+    if (buildIds.length === 0) return
+    const { queued } = await request('tasks.load', { buildIds, asked })
+    if (queued) await refresh()
+  }
+
+  /** Loads what is due among the builds on screen. Nobody asked for it: a failure only leaves them as they are. */
+  const loadOpen = async (): Promise<void> => {
+    if (state.tab !== 'all' || !isShown()) return
+    const due = (state.scan?.builds ?? []).filter((build) => build.due && isBuildOpen(state, build))
+    await load(due.map((build) => build.id), false).catch(() => undefined)
   }
 
   /** Asks for what the search or an open module now shows, from the worker's last scan. */
@@ -165,6 +191,22 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       const opening = !state.collapsed.includes(path)
       patch({ collapsed: opening ? [...state.collapsed, path] : state.collapsed.filter((p) => p !== path) })
       if (opening && isModuleId(path)) await refilter()
+      if (!isModuleId(path)) await loadOpen()
+    },
+    loadOpen,
+    /** Loads the builds that a search knows only the basic tasks of. */
+    loadSearched: () =>
+      guard(async () => {
+        await load(unloadedBuilds(state.scan?.builds ?? []).map((build) => build.id), true)
+        return {}
+      }),
+    /** Whether the tasks of a build load by themselves, in all the worktrees of its project. */
+    setAutomatic: async (buildId: string, on: boolean): Promise<void> => {
+      await guard(async () => {
+        await request('tasks.automatic', { buildId, on })
+        return {}
+      })
+      await refresh()
     },
     /** Shows the command editor under a node; null hides it. */
     showEditor: (editorAt: string | null) => patch({ editorAt }),
