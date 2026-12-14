@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { RunnerState, ScanResult } from '../core/types'
-import { createStore, type PanelState } from './store'
+import { createStore, groupId, isBuildOpen, isGroupOpen, isTasksOpen, tasksNodeId, type PanelState } from './store'
 
 const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
@@ -157,6 +157,51 @@ test('toggles collapsed projects', () => {
   assert.deepEqual(store.get().collapsed, ['/a'])
   store.toggleProject('/a')
   assert.deepEqual(store.get().collapsed, [])
+})
+
+test('task groups start closed; open and close all apply to those not shown yet, and ask the worker nothing', () => {
+  const { calls, request } = fakeBridge({})
+  const store = createStore(request, () => {})
+  const build = groupId('gradle:/repo', 'build')
+  const later = groupId(WEB, 'verification')
+  assert.ok(!isGroupOpen(store.get(), build))
+  store.toggleGroup(build)
+  assert.ok(isGroupOpen(store.get(), build))
+  store.setGroupsOpen(true)
+  assert.ok(isGroupOpen(store.get(), build) && isGroupOpen(store.get(), later), 'a module opened later shows its groups open')
+  store.toggleGroup(later)
+  assert.ok(!isGroupOpen(store.get(), later))
+  store.setGroupsOpen(false)
+  assert.ok(!isGroupOpen(store.get(), build) && !isGroupOpen(store.get(), later), 'groups flipped by hand follow too')
+  assert.deepEqual(calls, [])
+})
+
+test('open all opens builds, Tasks and groups, and loads the builds that are due; close all closes everything and asks nothing', async () => {
+  const build = (id: string, moduleCount: number, due: boolean) => ({ id, tool: 'gradle' as const, name: id, relPath: '.', wrapperDir: '/repo', moduleCount, tasks: 'files' as const, missing: [], stale: false, auto: 'on' as const, due, error: null, listedAt: null })
+  const big = build('gradle:/repo', 20, true)
+  const small = build('gradle:/small', 2, false)
+  const { calls, request } = fakeBridge({ 'scripts.scan': { ...SCAN, builds: [big, small] }, 'runner.state': EMPTY, 'tasks.load': { queued: false } })
+  const store = createStore(request, () => {})
+  await store.refresh()
+  await store.toggleProject(WEB)
+  const tasks = tasksNodeId(big.id)
+  assert.ok(!isBuildOpen(store.get(), big) && isBuildOpen(store.get(), small), 'by their size until then')
+  calls.length = 0
+
+  await store.setGroupsOpen(true)
+  assert.ok(isBuildOpen(store.get(), big) && isBuildOpen(store.get(), small))
+  assert.ok(isTasksOpen(store.get(), big.id) && isGroupOpen(store.get(), groupId(WEB, 'build')))
+  assert.deepEqual(store.get().collapsed, [WEB], 'the open module stays open, and no other opens')
+  assert.deepEqual(calls, [['tasks.load', { buildIds: [big.id], asked: false }]], 'as if the person had opened it')
+
+  calls.length = 0
+  await store.setGroupsOpen(false)
+  assert.ok(!isBuildOpen(store.get(), big) && !isBuildOpen(store.get(), small) && !isTasksOpen(store.get(), big.id))
+  assert.deepEqual(store.get().collapsed, [], 'the module is closed too')
+  assert.ok(!isTasksOpen(store.get(), 'gradle:/later') && !isBuildOpen(store.get(), { id: 'gradle:/later', moduleCount: 1 }), 'also what shows later')
+  assert.deepEqual(calls, [])
+  await store.toggleProject(tasks)
+  assert.ok(isTasksOpen(store.get(), big.id), 'one opened by hand')
 })
 
 test('scans ask for open modules and the search; only a refresh scans again', async () => {

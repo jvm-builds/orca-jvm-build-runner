@@ -17,7 +17,8 @@
 
 ## ✨ Features
 
-- 🌳 **Every build of the workspace**, Gradle and Maven alike, as a build → module → task tree
+- 🌳 **Every build of the workspace**, Gradle and Maven alike, as a build → module → task tree, with Gradle's tasks in
+  their groups, as IntelliJ shows them
 - ⚡ **One-click run**: click a task to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔗 **Your own commands**: chain tasks with `&&`, with completion over everything the build can run, and keep them under a name
 - ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
@@ -76,8 +77,21 @@ Hover a row for its actions:
 
 ### The tree
 
-Each build lists first every task name of the build, with its group and which modules have it. The modules follow,
-closed. Searching opens everything that matches. Builds with more than 10 modules start closed.
+Each build lists first every task name of the build, with which modules have it. In a build with modules, those tasks
+sit in a **Tasks** node, open, as IntelliJ shows them; the modules follow, closed. My commands stay above. Searching opens
+everything that matches. Builds with more than 10 modules start closed.
+
+**Gradle's task groups** (Gradle only: Maven has no task groups). Once Gradle has listed a build's tasks, they sit in
+their groups, under Tasks (or the build, when it has no modules) and under each module, as IntelliJ shows them: `build`, `build setup`, `help`, `other`,
+`verification`… sorted by name, each with its number of tasks. Gradle puts the tasks without a group in `other`.
+
+- Groups start closed. Two buttons left of ↻, in the All tab, open or close every build, Tasks and group, also those
+  that show later. Closing also closes the modules. Opening opens no module, as that fetches its tasks, but an opened
+  build loads its tasks [as when you open it](#loading-gradles-tasks). Everything stays as you left it while the panel
+  is open.
+- A search shows the groups that match, open, with the number of matches. The buttons wait for the end of the search.
+- Until Gradle has listed the tasks, the basic ones from the build files stay in one list, and so do a module's tasks
+  when they are all in one group.
 
 What a click runs, which the row's tooltip says too:
 
@@ -89,8 +103,8 @@ What a click runs, which the row's tooltip says too:
 
 ### Loading Gradle's tasks
 
-Only Gradle knows every task of a build. The plugin asks it when the panel shows the build open in the All tab, and again
-when the build files changed. A search opens builds too, but loads none.
+Only Gradle knows every task of a build. The plugin asks it when the panel shows the build open in the All tab, opened by
+you or by the button that opens all, and again when the build files changed. A search opens builds too, but loads none.
 
 > **This runs the repository's own code without a click**: its `gradlew`, `settings.gradle` and build scripts, with the
 > environment variables of your shell. The same goes for the branches and worktrees you open. Turn
@@ -123,6 +137,7 @@ The build's header says where it is, also when the build is closed:
   saved from the module.
 - A module that only a profile has runs with that profile: `mvnw -Pe2e -pl e2e -am verify`.
 - An execution that no phase runs has a row of its own, such as `exec:java@seed`.
+- The rows are not grouped, as Maven has no task groups. Grouping the goals by plugin could come later.
 
 ### Your own commands
 
@@ -369,7 +384,7 @@ src/
     folders.ts, node-fs.ts, tool-run.ts, types.ts
   panel/
     index.html, panel.css markup and styles (Orca theme variables)
-    view.ts               state → HTML (pure, escaped): the tabs and the All tab
+    view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups
     sections-view.ts      the Frequent and Running tabs
     times-view.ts         the line with the build times
     store.ts              panel state and actions (no DOM)

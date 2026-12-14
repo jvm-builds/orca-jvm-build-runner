@@ -1,7 +1,8 @@
 import { assert, test } from 'orca/testing'
 import type { RunEntry, RunnerState, ScanResult, SectionRow } from '../core/types'
 import type { PanelState } from './store'
-import { filterProjects, renderBody, renderTabs } from './view'
+import { groupId, tasksNodeId } from './store'
+import { filterProjects, groupTools, renderBody, renderTabs, taskGroups } from './view'
 
 const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
@@ -35,9 +36,9 @@ const runner: RunnerState = {
     { name: 'master', path: '/master', hint: '', current: false, rows: [row('gradle:/master|:web::dev', { workspaceId: 'ws-2', count: 7 })] }
   ]
 }
-/** The All tab, with the module :web open. */
+/** The All tab, with the module :web open and every task group open. */
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], editorAt: null, asking: null, times: null, timesOpen: false, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, times: null, timesOpen: false, ...patch
 })
 
 test('All tab lists every build with run or stop controls', () => {
@@ -157,7 +158,7 @@ const GRADLE_SCAN: ScanResult = {
 test('Gradle builds: build-wide tasks shown, modules collapsed until opened or searched', () => {
   const html = renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING }))
   assert.match(html, /data-script="deployToStaging"/)
-  assert.match(html, /deploy · 2 modules/)
+  assert.match(html, /c-row_desc">2 modules</, 'one group: the tasks stay flat, without it')
   assert.match(html, /c-group_name">shop<[\s\S]*?c-group_desc">gradle</, 'its folder has the same name')
   const elsewhere = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], relPath: 'tools/shop', wrapperDir: null }] }
   assert.match(renderBody(state({ scan: elsewhere })), /c-group_desc">tools\/shop · no wrapper</)
@@ -171,7 +172,86 @@ test('Gradle builds: build-wide tasks shown, modules collapsed until opened or s
 test('a task that only one module has names it', () => {
   const [wide, app] = GRADLE_SCAN.projects
   const scan = { ...GRADLE_SCAN, projects: [{ ...wide, scripts: [{ ...wide.scripts[0], modules: 1, module: ':app' }, { name: 'wrapper', command: 'gradlew wrapper', group: 'build setup', modules: 0 }] }, app] }
-  assert.match(renderBody(state({ scan })), /deploy · :app<[\s\S]*build setup · root project</)
+  assert.match(renderBody(state({ scan })), /c-row_desc">root project<[\s\S]*c-row_desc">:app</, 'build setup comes before deploy')
+})
+
+const shop = (tool: 'gradle' | 'maven', groups: (string | undefined)[]) => ({
+  name: 'shop', path: `${tool}:/repo/shop`, relPath: 'shop', tool, target: { buildId: `${tool}:/repo/shop`, module: '' },
+  scripts: groups.map((group, i) => ({ name: `task${i}`, command: `gradlew task${i}`, ...(group === undefined ? {} : { group }) }))
+})
+
+const groupsOf = (tool: 'gradle' | 'maven', groups: (string | undefined)[]) => {
+  const node = shop(tool, groups)
+  return taskGroups(node, node.scripts)?.map(([name, tasks]) => [name, tasks.map((task) => task.name)]) ?? null
+}
+
+test('Gradle tasks go in their groups, sorted by name, those without one in other', () => {
+  assert.deepEqual(groupsOf('gradle', ['verification', 'build setup', undefined, 'build', 'other', 'Build Setup']), [
+    ['build', ['task3']], ['build setup', ['task1', 'task5']], ['other', ['task2', 'task4']], ['verification', ['task0']]
+  ])
+  assert.equal(groupsOf('gradle', ['build', 'build']), null, 'one group: flat')
+  assert.equal(groupsOf('gradle', [undefined, '']), null, 'from the build files: flat')
+  assert.equal(groupsOf('maven', ['build', 'help']), null, 'Maven stays flat')
+})
+
+const GROUPED_SCAN: ScanResult = {
+  ...GRADLE_SCAN,
+  projects: [
+    { ...GRADLE_SCAN.projects[0], scripts: [{ name: 'build', command: 'gradlew build', group: 'build', modules: 2 }, { name: 'check', command: 'gradlew check', group: 'verification', modules: 2 }, { name: 'test', command: 'gradlew test', group: 'verification', modules: 2 }, { name: 'testReport', command: 'gradlew testReport', group: 'reporting', modules: 1, module: ':app' }] },
+    { ...GRADLE_SCAN.projects[1], scripts: [{ name: 'jar', command: 'gradlew :app:jar', group: 'build' }, { name: 'test', command: 'gradlew :app:test', group: 'verification' }] }
+  ]
+}
+const APP = 'gradle:/repo/shop|:app'
+
+test('task groups start closed, with their count, under the build and its modules', () => {
+  const html = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, collapsed: [APP], groupsOpen: false }))
+  assert.match(html, new RegExp(`data-action="group" data-group="${groupId('gradle:/repo/shop', 'build')}"[^>]*aria-expanded="false"[\\s\\S]*?c-group_name">build<[\\s\\S]*?c-group_count">1<`))
+  assert.match(html, /c-group_name">verification<\/span>\s*<span class="c-group_desc"><\/span>\s*<span class="c-group_count">2</)
+  assert.match(html, new RegExp(`data-group="${groupId(APP, 'verification')}"`), 'in an open module too')
+  assert.ok(!html.includes('data-script='), 'closed groups show no task')
+})
+
+test('an open task group shows its tasks; open all opens every group', () => {
+  const one = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, collapsed: [APP], groupsOpen: false, groups: [groupId('gradle:/repo/shop', 'verification')] }))
+  assert.match(one, /data-script="check"[\s\S]*data-script="test"/)
+  assert.ok(!one.includes('data-script="build"') && !one.includes('data-script="jar"'))
+  const all = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, collapsed: [APP], groupsOpen: true }))
+  assert.ok(['build', 'check', 'jar'].every((name) => all.includes(`data-script="${name}"`)))
+})
+
+test('a search shows the groups it matches, open, with the number of matches', () => {
+  const found = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, query: 'test', groupsOpen: false }))
+  assert.match(found, /c-group_name">reporting<[\s\S]*?c-group_count">1<[\s\S]*?data-script="testReport"/)
+  assert.match(found, /c-group_name">verification<[\s\S]*?c-group_count">1<[\s\S]*?data-script="test"/)
+  assert.ok(!found.includes('data-script="check"'))
+  assert.ok(!found.includes('c-group_name">build<'), 'a group without a match is left out')
+})
+
+const TASKS = tasksNodeId('gradle:/repo/shop')
+
+test('with modules, the build tasks sit in a Tasks node above them, open until closed', () => {
+  const html = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING }))
+  assert.match(html, new RegExp(`data-project="${TASKS}" aria-expanded="true"[\\s\\S]*?c-group_name">Tasks<[\\s\\S]*?c-group_count">4<[\\s\\S]*?c-group_name">build<[\\s\\S]*?data-project="${APP}"`), 'its groups, then the modules')
+  const closed = renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, collapsed: [TASKS], groupsOpen: true }))
+  assert.match(closed, new RegExp(`data-project="${TASKS}" aria-expanded="false"`))
+  assert.ok(!closed.includes('data-script="build"') && !closed.includes('c-group_name">build<'))
+  assert.match(renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, collapsed: [TASKS], query: 'check' })), /data-project="[^"]*\|tasks" aria-expanded="true"[\s\S]*?c-group_count">1<[\s\S]*?data-script="check"/, 'a search opens it')
+  assert.ok(!renderBody(state({ scan: GROUPED_SCAN, runner: NOTHING, query: 'jar' })).includes('c-group_name">Tasks<'), 'without a match it is left out')
+})
+
+test('a build without modules has no Tasks node, and Maven builds with modules have one', () => {
+  const alone = { ...GROUPED_SCAN, builds: [{ ...GROUPED_SCAN.builds[0], moduleCount: 0 }], projects: [GROUPED_SCAN.projects[0]] }
+  const html = renderBody(state({ scan: alone, runner: NOTHING }))
+  assert.ok(!html.includes('c-group_name">Tasks<'))
+  assert.match(html, /c-group_name">build</)
+  assert.match(renderBody(state({ scan: MAVEN_SCAN, runner: NOTHING })), /c-group_name">Tasks<[\s\S]*data-script="test"/)
+})
+
+test('the buttons that open and close all groups show in the All tab, and wait for the end of a search', () => {
+  assert.deepEqual(groupTools({ tab: 'all', query: '' }), { hidden: false, disabled: false, titles: ['Open builds, Tasks and all task groups', 'Close everything'] })
+  assert.equal(groupTools({ tab: 'frequent', query: '' }).hidden, true)
+  assert.equal(groupTools({ tab: 'running', query: '' }).hidden, true)
+  assert.deepEqual(groupTools({ tab: 'all', query: 'te' }), { hidden: false, disabled: true, titles: ['Clear the search first', 'Clear the search first'] })
 })
 
 const MAVEN_SCAN: ScanResult = {

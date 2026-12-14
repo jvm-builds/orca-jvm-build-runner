@@ -5,7 +5,7 @@ import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
-import { renderBody, renderTabs } from './view'
+import { groupTools, renderBody, renderTabs } from './view'
 
 const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -16,13 +16,16 @@ const searchBox = byId<HTMLLabelElement>('search-box')
 const list = byId<HTMLElement>('list')
 
 byId('refresh').innerHTML = ICONS.refresh
+const groupButtons = [byId<HTMLButtonElement>('groups-open'), byId<HTMLButtonElement>('groups-close')]
+groupButtons[0].innerHTML = ICONS.expandAll
+groupButtons[1].innerHTML = ICONS.collapseAll
 byId('search-icon').innerHTML = ICONS.search
 
 /** What the list shows: while it stays the same, new tasks must not move what the person looks at. */
 let painted = ''
 
 const ANCHORS = '.c-group_head, .c-row'
-const anchorOf = (el: HTMLElement): string => `${el.className.split(' ')[0]} ${el.dataset.key ?? el.dataset.project ?? ''}`
+const anchorOf = (el: HTMLElement): string => `${el.className.split(' ')[0]} ${el.dataset.key ?? el.dataset.project ?? el.dataset.group ?? ''}`
 
 /** The first head or row on screen, and how far it is from the top. Null at the top of the list: what comes above shows. */
 const topRow = (): { name: string; offset: number } | null => {
@@ -46,6 +49,13 @@ const putBack = ({ name, offset }: { name: string; offset: number }): void => {
 const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
   tabs.innerHTML = renderTabs(state)
+  const tools = groupTools(state)
+  groupButtons.forEach((button, i) => {
+    button.hidden = tools.hidden
+    button.disabled = tools.disabled
+    button.title = tools.titles[i]
+    button.setAttribute('aria-label', tools.titles[i])
+  })
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
   const { focused, selection } = editorBox.focus()
   const shown = JSON.stringify([state.tab, state.query, state.scan?.workspace?.id])
@@ -136,6 +146,9 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   },
   times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
+  group: (el) => store.toggleGroup(el.dataset.group ?? ''),
+  'groups-open': () => store.setGroupsOpen(true),
+  'groups-close': () => store.setGroupsOpen(false),
   activate: (el) => store.activate(el.dataset.key ?? '', el.dataset.project ?? '', el.dataset.script ?? ''),
   'run-row': (el) => store.runRow(el.dataset.key ?? ''),
   run: (el) => store.run(el.dataset.project ?? '', el.dataset.script ?? ''),

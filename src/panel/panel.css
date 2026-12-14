@@ -21,6 +21,7 @@ svg { width: 100%; height: 100%; display: block; }
 .c-head_ws { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-tool_btn { width: 24px; height: 24px; padding: 4px; border-radius: 4px; color: var(--orca-muted-foreground); flex: none; }
 .c-tool_btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+.c-tool_btn:disabled { opacity: .4; cursor: default; background: none; color: var(--orca-muted-foreground); }
 
 /* Tabs */
 .c-tabs { display: flex; gap: 2px; margin: 0 12px; padding: 2px; border-radius: 6px; background: var(--orca-muted); }
@@ -63,6 +64,13 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-module > .c-group_head { padding-left: 20px; height: 24px; }
 .c-module > .c-group_head .c-group_name { font-weight: 500; }
 .c-module .c-group_body .c-row { padding-left: 40px; }
+/* Gradle's task groups, under a build or a module. */
+.c-tasks > .c-group_head { padding-left: 20px; height: 24px; }
+.c-tasks > .c-group_head .c-group_name { font-weight: 400; }
+.c-tasks .c-group_body { padding-bottom: 0; }
+.c-tasks .c-group_body .c-row { padding-left: 40px; }
+.c-module .c-tasks > .c-group_head { padding-left: 34px; }
+.c-module .c-tasks .c-group_body .c-row { padding-left: 54px; }
 .c-build_status { margin: 2px 12px 4px 26px; padding: 6px 8px; border-radius: 6px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .c-build_status.is-note { margin-left: 12px; }
 .c-build_status .c-spinner { display: inline-block; margin-right: 6px; vertical-align: -2px; }

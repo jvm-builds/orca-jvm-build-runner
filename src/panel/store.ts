@@ -13,8 +13,16 @@ export type PanelState = {
   loading: boolean
   query: string
   tab: ViewTab
-  /** Groups the person opened or closed: each flips its default (small builds open, modules closed). */
+  /** Nodes the person opened or closed: each flips its default (small builds and Tasks open, modules closed). */
   collapsed: string[]
+  /** Whether Gradle's task groups start open: set by "Open all" and "Close all". */
+  groupsOpen: boolean
+  /** Whether the Tasks nodes start open: "Close all" closes them, "Open all" opens them again. */
+  tasksOpen: boolean
+  /** Whether builds start open, as "Open all" or "Close all" last said; null until then: by their size. */
+  buildsOpen: boolean | null
+  /** Task groups the person opened or closed since: each flips groupsOpen. Ids from groupId. */
+  groups: string[]
   /** The node the command editor shows under, or null. */
   editorAt: string | null
   /** The saved command whose delete button waits for a second click. */
@@ -28,8 +36,21 @@ export type PanelState = {
 const OPEN_BUILD_MAX_MODULES = 10
 
 /** Whether the person has a build open; a search shows closed ones open too. Its id is that of its build-wide node. */
-export const isBuildOpen = ({ collapsed }: Pick<PanelState, 'collapsed'>, { id, moduleCount }: Pick<BuildInfo, 'id' | 'moduleCount'>): boolean =>
-  moduleCount <= OPEN_BUILD_MAX_MODULES !== collapsed.includes(id)
+export const isBuildOpen = ({ buildsOpen, collapsed }: Pick<PanelState, 'buildsOpen' | 'collapsed'>, { id, moduleCount }: Pick<BuildInfo, 'id' | 'moduleCount'>): boolean =>
+  (buildsOpen ?? moduleCount <= OPEN_BUILD_MAX_MODULES) !== collapsed.includes(id)
+
+/** The id of the Tasks node of a build with modules: it holds the build-wide tasks, above the modules. */
+export const tasksNodeId = (buildId: string): string => `${buildId}|tasks`
+
+/** Whether the Tasks node shows open: it starts open, and a search opens it. */
+export const isTasksOpen = ({ tasksOpen, collapsed }: Pick<PanelState, 'tasksOpen' | 'collapsed'>, buildId: string): boolean =>
+  tasksOpen !== collapsed.includes(tasksNodeId(buildId))
+
+/** The id of a task group under a node (a build or a module). */
+export const groupId = (nodePath: string, group: string): string => `${nodePath}|#${group}`
+
+/** Whether a task group shows open; a search shows them open too. */
+export const isGroupOpen = ({ groupsOpen, groups }: Pick<PanelState, 'groupsOpen' | 'groups'>, id: string): boolean => groupsOpen !== groups.includes(id)
 
 /** The builds whose tasks load once they are opened: a search only knows their basic ones. */
 export const unloadedBuilds = (builds: readonly BuildInfo[]): BuildInfo[] => builds.filter((build) => build.due && build.listedAt === null)
@@ -54,6 +75,10 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     query: '',
     tab: 'all',
     collapsed: [],
+    groupsOpen: false,
+    tasksOpen: true,
+    buildsOpen: null,
+    groups: [],
     editorAt: null,
     asking: null,
     times: null,
@@ -192,6 +217,16 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       patch({ collapsed: opening ? [...state.collapsed, path] : state.collapsed.filter((p) => p !== path) })
       if (opening && isModuleId(path)) await refilter()
       if (!isModuleId(path)) await loadOpen()
+    },
+    /** Flips one task group. Nothing to fetch: its tasks are those of its node. */
+    toggleGroup: (id: string) => patch({ groups: state.groups.includes(id) ? state.groups.filter((one) => one !== id) : [...state.groups, id] }),
+    /**
+     * "Open all": every build, Tasks node and task group, those shown later too. The builds that are due then load, as
+     * when the person opens one; modules stay as they are, as opening one fetches its tasks. "Close all" closes them all.
+     */
+    setGroupsOpen: async (open: boolean): Promise<void> => {
+      patch({ buildsOpen: open, groupsOpen: open, tasksOpen: open, groups: [], collapsed: open ? state.collapsed.filter(isModuleId) : [] })
+      if (open) await loadOpen()
     },
     loadOpen,
     /** Loads the builds that a search knows only the basic tasks of. */

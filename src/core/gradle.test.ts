@@ -69,6 +69,7 @@ test('parses tasks --all output per module, skipping headings and rules', () => 
   ])
   assert.equal(tasks['dev:mail-server'][0].name, 'dependencies')
   assert.deepEqual(parseTasksOutput(''), {})
+  assert.equal(parseTasksOutput('Build Setup tasks\n-----------------\nwrapper - Generates Gradle wrapper files.\n')[''][0].group, 'build setup', 'as the build names it')
 })
 
 const WORKSPACE = {

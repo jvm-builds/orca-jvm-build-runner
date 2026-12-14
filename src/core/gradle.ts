@@ -79,7 +79,8 @@ export const parseTasksOutput = (output: string): ModuleTasks => {
     const line = lines[i].trimEnd()
     if (line && /^-{3,}$/.test((lines[i + 1] ?? '').trim())) {
       const heading = /^(.+) tasks$/.exec(line)?.[1]
-      group = heading ? heading.charAt(0).toLowerCase() + heading.slice(1) : null
+      // The build names it "build setup"; the heading says "Build Setup".
+      group = heading ? heading.toLowerCase() : null
       i++
       continue
     }

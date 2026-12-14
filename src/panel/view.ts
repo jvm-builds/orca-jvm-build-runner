@@ -9,11 +9,10 @@ import { askButton, empty, endText, esc, iconButton, listAllButton } from './htm
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
 import { timesView } from './times-view'
-import { isBuildOpen, unloadedBuilds, type PanelState, type ViewTab } from './store'
+import { groupId, isBuildOpen, isGroupOpen, isTasksOpen, tasksNodeId, unloadedBuilds, type PanelState, type ViewTab } from './store'
 
-/** The grey text of a row: the steps of a saved command, else the task's group and which modules have it. */
-const describe = (script: ScriptInfo, tool: Tool): string =>
-  script.saved ? shortLine(script.saved.line, tool) : [script.group, placeText(script)].filter(Boolean).join(' · ')
+/** The grey text of a row: the steps of a saved command, else which modules have the task. Its group heads it. */
+const describe = (script: ScriptInfo, tool: Tool): string => (script.saved ? shortLine(script.saved.line, tool) : placeText(script))
 
 const tooltip = (project: ScriptProject, script: ScriptInfo, progress: string | null): string => {
   const lines = [script.saved?.name ?? script.name, progress, script.description, script.command]
@@ -69,7 +68,45 @@ const rows = (project: ScriptProject, marks: Marks, scripts = project.scripts): 
     })
     .join('')
 
-const isSearching = (state: PanelState): boolean => state.query.trim() !== ''
+/**
+ * Gradle's tasks by group, sorted by name as IntelliJ shows them. Tasks without one are "other", as Gradle lists them.
+ * Null when there is only one group: until Gradle lists the tasks, and for Maven, which has none.
+ */
+export const taskGroups = (project: ScriptProject, scripts: readonly ScriptInfo[]): [string, ScriptInfo[]][] | null => {
+  if (project.tool !== 'gradle') return null
+  const groups = new Map<string, ScriptInfo[]>()
+  for (const script of scripts) {
+    const name = script.group?.toLowerCase() || 'other'
+    const tasks = groups.get(name)
+    if (tasks) tasks.push(script)
+    else groups.set(name, [script])
+  }
+  return groups.size > 1 ? [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null
+}
+
+/** The tasks of a node, in their groups when there are several. A search shows the groups it matches open. */
+const groupedRows = (state: PanelState, project: ScriptProject, marks: Marks, scripts: ScriptInfo[], searching: boolean): string => {
+  const groups = taskGroups(project, scripts)
+  if (!groups) return rows(project, marks, scripts)
+  return groups
+    .map(([name, tasks]) => {
+      const id = groupId(project.path, name)
+      const open = searching || isGroupOpen(state, id)
+      return `
+        <section class="c-group c-tasks${open ? ' is-open' : ''}">
+          <div class="c-group_head" role="button" tabindex="0" data-action="group" data-group="${esc(id)}" aria-expanded="${open}">
+            <span class="c-group_chev">${ICONS.chevron}</span>
+            <span class="c-group_name">${esc(name)}</span>
+            <span class="c-group_desc"></span>
+            <span class="c-group_count">${tasks.length}</span>
+          </div>
+          <div class="c-group_body">${open ? rows(project, marks, tasks) : ''}</div>
+        </section>`
+    })
+    .join('')
+}
+
+const isSearching = (state: Pick<PanelState, 'query'>): boolean => state.query.trim() !== ''
 
 const headButton = (icon: IconName, action: string, label: string, data: string): string =>
   `<button class="c-row_btn" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
@@ -172,13 +209,31 @@ const buildSection = (state: PanelState, build: BuildInfo, nodes: ScriptProject[
             <span class="c-group_count">${searching ? module.scripts.length : (module.taskCount ?? module.scripts.length)}</span>
           </div>
           ${editorSlot(state, module)}
-          <div class="c-group_body">${moduleOpen ? rows(module, marks) : ''}</div>
+          <div class="c-group_body">${moduleOpen ? groupedRows(state, module, marks, module.scripts, searching) : ''}</div>
         </section>`
     })
     .join('')
   const count = searching ? `${modules.length}/${build.moduleCount}` : String(build.moduleCount)
   const saved = wide.scripts.filter((script) => script.saved)
   const tasks = wide.scripts.filter((script) => !script.saved)
+  // With modules, the build's tasks have a node of their own above them, as IntelliJ shows it.
+  const tasksId = tasksNodeId(build.id)
+  const tasksOpen = searching || isTasksOpen(state, build.id)
+  const tasksHtml =
+    build.moduleCount === 0
+      ? groupedRows(state, wide, marks, tasks, searching)
+      : tasks.length === 0
+        ? ''
+        : `
+        <section class="c-group c-module c-wide${tasksOpen ? ' is-open' : ''}">
+          <div class="c-group_head" role="button" tabindex="0" data-action="toggle" data-project="${esc(tasksId)}" aria-expanded="${tasksOpen}" title="Every task of the build: each runs in every module that has it">
+            <span class="c-group_chev">${ICONS.chevron}</span>
+            <span class="c-group_name">Tasks</span>
+            <span class="c-group_desc"></span>
+            <span class="c-group_count">${tasks.length}</span>
+          </div>
+          <div class="c-group_body">${tasksOpen ? groupedRows(state, wide, marks, tasks, searching) : ''}</div>
+        </section>`
   // Maven's goals are read anew with each look at the files: only a failure is worth another try.
   const again = build.tasks === 'error' || (build.tasks === 'listed' && build.tool === 'gradle')
   return `
@@ -197,7 +252,7 @@ const buildSection = (state: PanelState, build: BuildInfo, nodes: ScriptProject[
       </div>
       ${editorSlot(state, wide)}
       ${saved.length > 0 ? `<div class="c-group_body c-mine"><div class="c-mine_head">My commands</div>${rows(wide, marks, saved)}</div>` : ''}
-      <div class="c-group_body">${open ? buildStatus(build) + rows(wide, marks, tasks) + moduleHtml : ''}</div>
+      <div class="c-group_body">${open ? buildStatus(build) + tasksHtml + moduleHtml : ''}</div>
     </section>`
 }
 
@@ -234,6 +289,12 @@ export const renderTabs = (state: PanelState): string => {
       return `<button class="c-tabs_btn${state.tab === id ? ' is-active' : ''}" role="tab" aria-selected="${state.tab === id}" data-action="tab" data-tab="${id}"><span class="c-tabs_icon">${ICONS[icon]}</span>${label}${badge}</button>`
     })
     .join('')
+}
+
+/** The header buttons that open or close builds, Tasks and every task group (and modules, when closing): only in the All tab, and not during a search, which opens them all. */
+export const groupTools = (state: Pick<PanelState, 'tab' | 'query'>): { hidden: boolean; disabled: boolean; titles: [string, string] } => {
+  const disabled = isSearching(state)
+  return { hidden: state.tab !== 'all', disabled, titles: disabled ? ['Clear the search first', 'Clear the search first'] : ['Open builds, Tasks and all task groups', 'Close everything'] }
 }
 
 /** The scrolling list below the search box. */
