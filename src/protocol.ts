@@ -1,6 +1,7 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { BuildTimes } from './core/build-times'
 import type { ViewRequest } from './core/filter'
+import type { Hooks } from './core/hooks'
 import type { CommandHelp, RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
@@ -16,8 +17,11 @@ declare module 'orca' {
     'runner.state': { output: RunnerState }
     /** Runs a task in a new terminal, or focuses its terminal when it already runs. Orca only goes to the terminal when the task runs in the focused worktree. */
     'script.run': { input: RunInput; output: RunnerState }
+    /** Closes the task's terminal. One whose after command runs always first gets Ctrl+C, and its terminal closes once that command ended. */
     'script.stop': { input: KeyInput; output: RunnerState }
     'script.restart': { input: KeyInput; output: RunnerState }
+    /** Saves the commands that run before and after a task or a saved command, for every worktree of the project; both empty forgets them. */
+    'hooks.save': { input: KeyInput & Hooks; output: RunnerState }
     'script.focus': { input: KeyInput; output: RunnerState }
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets every run count. */

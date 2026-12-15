@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
@@ -164,7 +164,7 @@
       {
         "key": "notifyOnFinish",
         "title": "General: Notify when a task finishes",
-        "description": "Shows a desktop notification when a task started from the panel ends.",
+        "description": "Shows a desktop notification when a task started from the panel ends, and when each command before or after it does.",
         "type": "string",
         "default": "always",
         "enum": [

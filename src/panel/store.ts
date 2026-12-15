@@ -2,6 +2,7 @@
 import type { PluginBridgeApi } from 'orca/host'
 import type { BuildTimes } from '../core/build-times'
 import type { ViewRequest } from '../core/filter'
+import type { Hooks } from '../core/hooks'
 import type { BuildInfo, RunnerState, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running'
@@ -27,6 +28,8 @@ export type PanelState = {
   editorAt: string | null
   /** The saved command whose delete button waits for a second click. */
   asking: string | null
+  /** The key of the row whose before / after editor is open, or null. */
+  hooksAt: string | null
   /** How long builds took, or null while the setting is off. */
   times: BuildTimes | null
   timesOpen: boolean
@@ -69,7 +72,7 @@ export const messageOf = (cause: unknown): string => (cause instanceof Error ? c
 export const createStore = (request: Request, onChange: (state: PanelState) => void, now: () => number = Date.now, isShown: () => boolean = () => true) => {
   let state: PanelState = {
     scan: null,
-    runner: { runs: [], pins: [], sections: [] },
+    runner: { runs: [], pins: [], hooks: [], sections: [] },
     error: null,
     loading: true,
     query: '',
@@ -81,6 +84,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     groups: [],
     editorAt: null,
     asking: null,
+    hooksAt: null,
     times: null,
     timesOpen: false
   }
@@ -242,6 +246,26 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
         return {}
       })
       await refresh()
+    },
+    /** What runs before and after a row's task, if anything. */
+    hooksOf: (key: string): Hooks | undefined => {
+      const found = state.runner.hooks.find((one) => one.key === key)
+      return found && { before: found.before, after: found.after, always: found.always }
+    },
+    /** The folder of a row's worktree: its section's, else the focused one's. Empty when it is not known. */
+    folderOf: (key: string): string =>
+      (state.runner.sections.find(({ rows }) => rows.some((row) => row.key === key)) ?? state.scan?.workspace)?.path ?? '',
+    /** Shows the before / after editor under a row; null hides it. */
+    showHooks: (hooksAt: string | null) => patch({ hooksAt }),
+    /** Saves what runs before and after a row's task, and closes the editor; answers with why it could not. */
+    saveHooks: async (key: string, hooks: Hooks): Promise<string | null> => {
+      try {
+        const runner = await request('hooks.save', { key, ...hooks })
+        patch({ runner, hooksAt: state.hooksAt === key ? null : state.hooksAt, error: null })
+        return null
+      } catch (cause) {
+        return messageOf(cause)
+      }
     },
     /** Shows the command editor under a node; null hides it. */
     showEditor: (editorAt: string | null) => patch({ editorAt }),

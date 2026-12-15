@@ -1,11 +1,12 @@
 // Pure render functions: state in, HTML string out. The All tab is here, the two others in sections-view.ts.
 import { placeText } from '../core/build'
-import { progressOf, shortLine } from '../core/command-line'
+import { shortLine } from '../core/command-line'
 import { filterProjects } from '../core/filter'
-import { outcomeOf } from '../core/run-status'
+import { hooksText, type Hooks } from '../core/hooks'
+import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
 import type { BuildInfo, RunEntry, ScriptInfo, ScriptProject, Tool } from '../core/types'
-import { askButton, empty, endText, esc, iconButton, listAllButton } from './html'
+import { askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
 import { timesView } from './times-view'
@@ -14,15 +15,18 @@ import { groupId, isBuildOpen, isGroupOpen, isTasksOpen, tasksNodeId, unloadedBu
 /** The grey text of a row: the steps of a saved command, else which modules have the task. Its group heads it. */
 const describe = (script: ScriptInfo, tool: Tool): string => (script.saved ? shortLine(script.saved.line, tool) : placeText(script))
 
-const tooltip = (project: ScriptProject, script: ScriptInfo, progress: string | null): string => {
-  const lines = [script.saved?.name ?? script.name, progress, script.description, script.command]
+/** The whole command a click runs: the task, with what runs before and after it. */
+const tooltip = (project: ScriptProject, script: ScriptInfo, progress: string | null, hooks: Hooks | undefined): string => {
+  const [first, ...rest] = hooksText(hooks)
+  const around = hooks?.before ? [first, script.command, ...rest] : [script.command, first, ...rest]
+  const lines = [script.saved?.name ?? script.name, progress, script.description, ...around]
   if (!project.target.module && !script.saved) lines.push('Runs in every module that has this task.')
   return lines.filter(Boolean).join('\n')
 }
 
-type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; asking: string | null }
+type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; asking: string | null; hooks?: Hooks; hooksAt: string | null }
 
-const scriptRow = ({ project, script, run, pinned, asking }: RowOptions): string => {
+const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: RowOptions): string => {
   const { saved } = script
   const key = scriptKey(project.path, script.name)
   const data = `data-key="${esc(key)}" data-project="${esc(project.path)}" data-script="${esc(script.name)}"`
@@ -42,29 +46,30 @@ const scriptRow = ({ project, script, run, pinned, asking }: RowOptions): string
     ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(saved.id)}"`) +
       askButton('trash', 'command-remove', `Delete ${name}`, `data-id="${esc(saved.id)}"`, deleting, 'Delete?')
     : ''
-  const progress = run && outcome !== 'success' ? progressOf(run) : null
+  const around = !run || finished ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
+  const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
   const icon = !run ? ICONS.play : outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause
   return `
     <div class="c-row${state}${deleting ? ' is-asking' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
-      title="${esc(tooltip(project, script, progress))}">
+      title="${esc(tooltip(project, script, progress, hooks))}">
       <span class="c-row_icon">${icon}</span>
-      <span class="c-row_name">${esc(name)}</span>
+      <span class="c-row_name">${esc(name)}</span>${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? describe(script, project.tool))}</span>
       ${run && finished ? `<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
-      <span class="c-row_actions">${runControls}${ofCommand}${pinButton}</span>
-    </div>`
+      <span class="c-row_actions">${runControls}${ofCommand}${around}${pinButton}</span>
+    </div>${hooksSlot(key, hooksAt)}`
 }
 
 export { filterProjects }
 
-type Marks = { runs: Map<string, RunEntry>; pins: Set<string>; asking: string | null }
+type Marks = { runs: Map<string, RunEntry>; pins: Set<string>; asking: string | null; hooks: Map<string, Hooks>; hooksAt: string | null }
 
 const rows = (project: ScriptProject, marks: Marks, scripts = project.scripts): string =>
   scripts
     .map((script) => {
       const key = scriptKey(project.path, script.name)
-      return scriptRow({ project, script, run: marks.runs.get(key), pinned: marks.pins.has(key), asking: marks.asking })
+      return scriptRow({ project, script, run: marks.runs.get(key), pinned: marks.pins.has(key), asking: marks.asking, hooks: marks.hooks.get(key), hooksAt: marks.hooksAt })
     })
     .join('')
 
@@ -307,7 +312,8 @@ export const renderBody = (state: PanelState): string => {
   if (state.loading) return `<div class="c-empty"><div class="c-empty_hint">Looking for builds…</div></div>`
   // Without a workspace to scan, what runs in the others still shows.
   if (!state.scan || (state.scan.notice && (state.tab === 'all' || state.runner.sections.length === 0))) return notice
-  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))
-  if (state.tab === 'running') return notice + runningView(state.runner)
-  return notice + allView(state, { runs: new Map(state.runner.runs.map((run) => [run.key, run])), pins: new Set(state.runner.pins), asking: state.asking })
+  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, state.hooksAt) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))
+  if (state.tab === 'running') return notice + runningView(state.runner, state.hooksAt)
+  const hooks = new Map(state.runner.hooks.map(({ key, ...one }) => [key, one]))
+  return notice + allView(state, { runs: new Map(state.runner.runs.map((run) => [run.key, run])), pins: new Set(state.runner.pins), asking: state.asking, hooks, hooksAt: state.hooksAt })
 }

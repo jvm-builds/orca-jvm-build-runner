@@ -1,6 +1,6 @@
 // The files runs write their exit code to when they end: one per run, named after the run's id.
 import { readFileSync, rmSync, statSync } from 'node:fs'
-import { parseExitCode } from '../core/run-status'
+import { NOT_BEGUN, parseExit, parseProgress, type Progress } from '../core/hooks'
 import { ensureDir, sweep } from './cache-dir'
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
@@ -12,11 +12,11 @@ export type ExitFiles = {
   /** A new run's id. Its folder exists when this returns. */
   create: () => string
   path: (id: string) => string
-  /** The exit code and when it was written, which is when the run really ended; null while it runs. */
-  read: (id: string) => { code: number; at: number } | null
-  /** Where a command with several steps saves how many are done, and what it saved so far. */
+  /** The exit codes of the task and of its after command, and when they were written, which is when the run really ended; null while it runs. */
+  read: (id: string) => { code: number; after?: number; at: number } | null
+  /** Where a command with several steps or with hooks saves where it is, what it saved so far, and when; null when it cannot be read yet. */
   stepPath: (id: string) => string
-  step: (id: string) => number
+  progress: (id: string) => (Progress & { at: number }) | null
   remove: (id: string) => void
 }
 
@@ -34,19 +34,20 @@ export const createExitFiles = (cache: string): ExitFiles => {
     path,
     read: (id) => {
       try {
-        const code = parseExitCode(readFileSync(path(id), 'utf8'))
-        return code === null ? null : { code, at: statSync(path(id)).mtimeMs }
+        const exit = parseExit(readFileSync(path(id), 'utf8'))
+        return exit === null ? null : { ...exit, at: statSync(path(id)).mtimeMs }
       } catch {
         return null
       }
     },
     stepPath,
-    step: (id) => {
+    progress: (id) => {
       try {
-        return parseExitCode(readFileSync(stepPath(id), 'utf8')) ?? 0
+        const progress = parseProgress(readFileSync(stepPath(id), 'utf8'))
+        return progress && { ...progress, at: statSync(stepPath(id)).mtimeMs }
       } catch {
         // Still in its first step.
-        return 0
+        return { ...NOT_BEGUN, at: Date.now() }
       }
     },
     remove: (id) => {

@@ -1,5 +1,6 @@
 // Shared data shapes: the worker produces them, the panel renders them. All plain JSON.
 import type { Completion } from './complete'
+import type { HookEntry, Hooks } from './hooks'
 
 /** The build tool that runs a project's tasks. */
 export type Tool = 'gradle' | 'maven'
@@ -108,11 +109,24 @@ export type RunEntry = ScriptRef & {
   line?: string
   /** How many steps of `line` are done. */
   step?: number
+  /** What runs before and after the task, as it was when the run started. */
+  hooks?: Hooks
+  /** The hook that runs, or where the run ended. */
+  hook?: 'before' | 'after'
+  /** The before command failed: the task did not start. */
+  skipped?: boolean
+  /** When the task started, after its before command. */
+  begunAt?: number
+  /** When the after command started: the task, or the before command that failed, had ended. */
+  afterAt?: number
+  /** The exit code of the after command, once it ran. */
+  afterCode?: number
   /** The command, without the part that saves its exit code. */
   command: string
   startedAt: number
   /** When the exit code was written; unset while it runs. */
   finishedAt?: number
+  /** The task's exit code, or that of the before command that failed: known while the after command still runs. */
   exitCode?: number
 }
 
@@ -128,8 +142,8 @@ export type SectionRow = RunInput & { key: string; title?: string; command: stri
 /** The tasks of one worktree in the Frequent and Running tabs. */
 export type WorktreeSection = { name: string; path: string; hint: string; current: boolean; rows: SectionRow[] }
 
-/** `pins` holds script keys: a pin counts for every worktree of its project. */
-export type RunnerState = { runs: RunEntry[]; pins: string[]; sections: WorktreeSection[] }
+/** `pins` and the keys of `hooks` are script keys: both count for every worktree of the project. */
+export type RunnerState = { runs: RunEntry[]; pins: string[]; hooks: HookEntry[]; sections: WorktreeSection[] }
 
 /** What the command editor shows while the person types. */
 export type CommandHelp = Completion & {

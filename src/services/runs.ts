@@ -1,6 +1,7 @@
 // The runs started from the panel: which ones go on, which ended and how, whose terminal was closed.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isFinished, outcomeOf } from '../core/run-status'
+import type { Progress } from '../core/hooks'
+import { afterFailed, isFinished } from '../core/run-status'
 import type { RunEntry } from '../core/types'
 import { createCell } from './cell'
 import { isRunId, type ExitFiles } from './exit-files'
@@ -22,9 +23,30 @@ export const isRun = (raw: unknown): raw is RunEntry => isRunId((raw as RunEntry
 
 const parseRuns = (raw: unknown): RunEntry[] => (Array.isArray(raw) ? raw.filter(isRun) : [])
 
+/** The run where its step file says it is; the same run when that says nothing new. */
+const moveOn = (run: RunEntry, progress: (Progress & { at: number }) | null): RunEntry => {
+  if (!progress) return run
+  const step = Math.max(run.step ?? 0, progress.step)
+  const hook = progress.hook ?? undefined
+  const begins = Boolean(run.hooks && progress.begun && run.begunAt === undefined)
+  if (step === (run.step ?? 0) && hook === run.hook && progress.skipped === Boolean(run.skipped) && !begins) return run
+  const { hook: _hook, skipped: _skipped, ...rest } = run
+  const at = Math.max(run.startedAt, progress.at)
+  return {
+    ...rest,
+    step,
+    ...(hook ? { hook } : {}),
+    ...(progress.skipped ? { skipped: true } : {}),
+    ...(begins ? { begunAt: run.hooks?.before ? at : run.startedAt } : {}),
+    ...(progress.code === undefined ? {} : { exitCode: progress.code, afterAt: run.afterAt ?? at })
+  }
+}
+
 export type RunEvents = {
   /** Runs that just ended, already saved. */
   finished: (runs: RunEntry[]) => void
+  /** Runs that came to their next step or ended, already saved: as they were, and as they are. */
+  moved: (runs: { was: RunEntry; now: RunEntry }[]) => void
   /** The list changed outside a request: the panel and the status bar should hear it. */
   changed: () => void
 }
@@ -72,26 +94,26 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
   const collect = async (): Promise<void> => {
     const ended = new Map<string, RunEntry>()
     const moved = new Map<string, RunEntry>()
+    const before = new Map<string, RunEntry>()
     for (const run of await cell.get()) {
       if (isFinished(run)) continue
+      before.set(run.id, run)
       const exit = exits.read(run.id)
-      const step = run.line ? exits.step(run.id) : 0
-      const now = step > (run.step ?? 0) ? { ...run, step } : run
-      if (exit) ended.set(run.id, { ...now, exitCode: exit.code, finishedAt: Math.max(run.startedAt, exit.at) })
+      const now = moveOn(run, run.line || run.hooks ? exits.progress(run.id) : null)
+      if (exit) ended.set(run.id, { ...now, exitCode: exit.code, ...(exit.after === undefined ? {} : { afterCode: exit.after }), finishedAt: Math.max(run.startedAt, exit.at) })
       else if (now !== run) moved.set(run.id, now)
     }
-    if (moved.size > 0) {
-      await cell.update((runs) => runs.map((run) => moved.get(run.id) ?? run)).catch(saveFailed)
-      if (ended.size === 0) events.changed()
-    }
-    if (ended.size === 0) return
-    // Closing a terminal kills its command, which may save a failure on its way out: that is no news.
-    const closed = await findClosed([...ended.values()].filter((run) => outcomeOf(run) === 'failure'))
-    await cell.update((runs) => runs.filter((run) => !closed.has(run.id)).map((run) => ended.get(run.id) ?? run)).then(() => [...ended.keys()].forEach(exits.remove), saveFailed)
+    if (moved.size + ended.size === 0) return
+    if (moved.size > 0) await cell.update((runs) => runs.map((run) => moved.get(run.id) ?? run)).catch(saveFailed)
+    // Closing a terminal kills its command, which may save a failure, or run its after command, on its way out: no news.
+    const closed = await findClosed([...ended.values(), ...moved.values()].filter((run) => (run.exitCode ?? 0) !== 0 || afterFailed(run)))
+    if (ended.size > 0) await cell.update((runs) => runs.filter((run) => !closed.has(run.id)).map((run) => ended.get(run.id) ?? run)).then(() => [...ended.keys()].forEach(exits.remove), saveFailed)
     // A run stopped or restarted meanwhile is no longer listed: nothing to say about it either.
     const listed = new Set((await cell.get()).map((run) => run.id))
     const told = [...ended.values()].filter((run) => listed.has(run.id))
     if (told.length > 0) events.finished(told)
+    const steps = [...moved.values(), ...ended.values()].filter((run) => listed.has(run.id) && !closed.has(run.id))
+    if (steps.length > 0) events.moved(steps.map((now) => ({ was: before.get(now.id) ?? now, now })))
     events.changed()
   }
 

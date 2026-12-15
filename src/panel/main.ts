@@ -3,6 +3,7 @@ import { formatDuration } from '../core/run-status'
 import type { RunnerState } from '../core/types'
 import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
+import { createHooksBox } from './hooks-box'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
 import { groupTools, renderBody, renderTabs } from './view'
@@ -58,12 +59,14 @@ const paint = (state: PanelState): void => {
   })
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
   const { focused, selection } = editorBox.focus()
+  const hooksFocus = hooksBox.focus()
   const shown = JSON.stringify([state.tab, state.query, state.scan?.workspace?.id])
   const anchor = shown === painted ? topRow() : null
   painted = shown
   list.innerHTML = renderBody(state)
   if (anchor) putBack(anchor)
   editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
+  hooksBox.restore(list.querySelector('[data-hooks]'), hooksFocus.focused, hooksFocus.selection)
   keepTime()
 }
 
@@ -96,6 +99,7 @@ const editor = createEditor(
   }
 )
 const editorBox = createEditorBox(editor)
+const hooksBox = createHooksBox({ save: (key, hooks) => store.saveHooks(key, hooks), close: () => store.showHooks(null) })
 
 /**
  * Whether the person can see the panel. Orca keeps it running behind another sidebar tab. It says so through the page's
@@ -163,6 +167,16 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   'editor-run': () => editor.runOnce(),
   'editor-close': () => editor.close(),
   'command-edit': openEditor,
+  'hooks-edit': (el) => {
+    const key = el.dataset.key ?? ''
+    if (store.get().hooksAt === key) return store.showHooks(null)
+    hooksBox.open(key, store.hooksOf(key), store.folderOf(key))
+    store.showHooks(key)
+    hooksBox.start()
+  },
+  'hooks-save': () => hooksBox.save(),
+  'hooks-clear': () => hooksBox.clear(),
+  'hooks-close': () => store.showHooks(null),
   'command-remove': (el) => store.removeCommand(el.dataset.id ?? ''),
   'tasks-refresh': (el) => store.refreshTasks(el.dataset.build ?? ''),
   'tasks-load': () => store.loadSearched(),

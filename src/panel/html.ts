@@ -1,5 +1,6 @@
 // The HTML the views are made of. Every value from a build tool or from Orca goes through esc().
-import { durationOf, outcomeOf } from '../core/run-status'
+import { hooksText, type Hooks } from '../core/hooks'
+import { afterFailed, durationOf, outcomeOf } from '../core/run-status'
 import { TOOLS } from '../core/tools'
 import type { RunEntry, Tool } from '../core/types'
 import { ICONS, type IconName } from './icons'
@@ -20,11 +21,23 @@ export const askButton = (icon: IconName, action: string, label: string, data: s
 export const listAllButton = (tool: Tool, buildId: string, text = `List all ${tool === 'gradle' ? 'tasks' : 'goals'}`): string =>
   `<button class="c-link_btn" data-action="tasks-refresh" data-build="${esc(buildId)}" title="Runs this build's ${TOOLS[tool].label}: only do it for code you trust.">${text}</button>`
 
+/** Shows, next to a row's name, that commands run before or after it. */
+export const hooksMark = (hooks: Hooks | undefined): string =>
+  hooks ? `<span class="c-row_hooks" title="${esc(hooksText(hooks).join('\n'))}" aria-label="Has commands before or after it">${ICONS.hooks}</span>` : ''
+
+/** The button that opens the before / after editor of a row, lit when it has some. */
+export const hooksButton = (hooks: Hooks | undefined, name: string, data: string, extra = ''): string =>
+  iconButton('hooks', 'hooks-edit', `Before / after ${name}…`, data, [extra, hooks ? 'is-set' : ''].filter(Boolean).join(' '))
+
+/** Where main.ts puts the before / after editor of a row. */
+export const hooksSlot = (key: string, at: string | null): string => (key === at ? '<div data-hooks></div>' : '')
+
 export const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`
 
-/** How a finished run ended: "✓ 2m 13s", "✗ exit 1 · 2m 13s" or "stopped · 12s". */
+/** How a finished run ended: "✓ 2m 13s", "✗ exit 1 · 2m 13s" or "stopped · 12s", then "· after ✗ exit 3" when its after command failed. */
 export const endText = (run: RunEntry): string => {
   const outcome = outcomeOf(run)
-  return `${outcome === 'success' ? '✓' : outcome === 'stopped' ? 'stopped ·' : `✗ exit ${run.exitCode} ·`} ${durationOf(run)}`
+  const after = afterFailed(run) ? ` · after ✗ exit ${run.afterCode}` : ''
+  return `${outcome === 'success' ? '✓' : outcome === 'stopped' ? 'stopped ·' : `✗ exit ${run.exitCode} ·`} ${durationOf(run)}${after}`
 }

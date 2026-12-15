@@ -17,7 +17,7 @@ const SCAN: ScanResult = {
     }
   ]
 }
-const NOTHING: RunnerState = { runs: [], pins: [], sections: [] }
+const NOTHING: RunnerState = { runs: [], pins: [], hooks: [], sections: [] }
 const row = (key: string, patch: Partial<SectionRow> = {}): SectionRow => {
   const [projectPath, script] = key.split('::')
   return { key, projectPath, script, workspaceId: 'ws-1', projectName: ':web', tool: 'gradle', target: { buildId: 'gradle:/repo', module: 'web' }, command: 'gradlew :web:dev', place: '', count: 0, pinned: false, ...patch }
@@ -28,6 +28,7 @@ const runner: RunnerState = {
     terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1
   }],
   pins: ['gradle:/repo::lint'],
+  hooks: [],
   sections: [
     {
       name: 'fix/login', path: '/repo', hint: 'you are here', current: true,
@@ -38,7 +39,7 @@ const runner: RunnerState = {
 }
 /** The All tab, with the module :web open and every task group open. */
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, times: null, timesOpen: false, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, ...patch
 })
 
 test('All tab lists every build with run or stop controls', () => {
@@ -340,7 +341,7 @@ test('a command of several steps shows where it is; one typed to run once cannot
   const key = 'gradle:/repo/shop::@reset0001'
   const started = { ...runner.runs[0], key, projectPath: 'gradle:/repo/shop', script: '@reset0001', target: BUILD, title: SAVED.name, line: SAVED.line, step: 1 }
   const one = row(key, { title: SAVED.name, place: 'seedDB → deployToStaging', target: BUILD })
-  const listed = (run: RunEntry, shown: SectionRow): RunnerState => ({ runs: [run], pins: [], sections: [{ ...runner.sections[0], rows: [shown] }] })
+  const listed = (run: RunEntry, shown: SectionRow): RunnerState => ({ runs: [run], pins: [], hooks: [], sections: [{ ...runner.sections[0], rows: [shown] }] })
   const html = renderBody(state({ tab: 'running', runner: listed(started, one) }))
   assert.match(html, /c-row_name">Reset &lt;DB&gt;<[\s\S]*c-row_desc">2\/2 deployToStaging</)
   assert.match(html, /data-action="pin"/)
@@ -355,7 +356,7 @@ test('Frequent: a saved command can be changed from the worktree you are in, whi
   const key = 'gradle:/repo/shop::@reset0001'
   const one = row(key, { title: SAVED.name, target: BUILD })
   const sections = [{ ...runner.sections[0], rows: [one, row(`${WEB}::dev`)] }, { ...runner.sections[1], rows: [one] }]
-  const edits = (runs: RunnerState['runs']) => renderBody(state({ tab: 'frequent', runner: { runs, pins: [], sections } })).split('data-action="command-edit" data-id="reset0001"').length - 1
+  const edits = (runs: RunnerState['runs']) => renderBody(state({ tab: 'frequent', runner: { runs, pins: [], hooks: [], sections } })).split('data-action="command-edit" data-id="reset0001"').length - 1
   assert.equal(edits([]), 1)
   assert.equal(edits([{ ...runner.runs[0], key }]), 0)
 })
@@ -369,4 +370,26 @@ test('the editor has its place under the build or module it was opened from', ()
   assert.equal(at('gradle:/repo/shop|:app'), -1, 'its module is hidden while the build is closed')
   const open = renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING, editorAt: 'gradle:/repo/shop|:app' }))
   assert.match(open, /data-action="editor-new" data-project="gradle:\/repo\/shop\|:app"[\s\S]*<div data-editor>/)
+})
+
+test('a task with hooks: a mark, the full command in its tooltip, and the editor under it', () => {
+  const key = `${WEB}::dev`
+  const hooks = { before: 'docker compose up -d db', after: 'docker compose down', always: true }
+  const html = renderBody(state({ runner: { ...runner, runs: [], hooks: [{ key, ...hooks }] }, hooksAt: key }))
+  assert.match(html, /c-row_name">dev<\/span><span class="c-row_hooks" title="Before: docker compose up -d db\nAfter, also/)
+  assert.ok(html.includes('Before: docker compose up -d db\ngradlew :web:dev\nAfter, also when it fails or is stopped: docker compose down'))
+  assert.match(html, /data-action="hooks-edit" data-key="gradle:\/repo\|:web::dev" title="Before \/ after dev \(:web\)…" aria-label="[^"]*">/)
+  assert.match(html, /class="c-row_btn is-set" data-action="hooks-edit"/)
+  assert.equal(html.split('<div data-hooks></div>').length, 2)
+  // No marks elsewhere; while a task runs, its hooks cannot be changed.
+  assert.equal(html.split('c-row_hooks').length, 2)
+  assert.ok(!renderBody(state()).includes('data-action="hooks-edit" data-key="gradle:/repo|:web::dev"'))
+})
+
+test('a run in its before or after command says so; a failed after command shows at the end of its row', () => {
+  const run = { ...runner.runs[0], hooks: { before: 'up', after: 'down', always: true } }
+  assert.match(renderBody(state({ runner: { ...runner, runs: [{ ...run, hook: 'before' }] } })), /c-row_desc">before · up</)
+  assert.match(renderBody(state({ tab: 'running', runner: { ...runner, runs: [{ ...run, hook: 'after' }] } })), /c-row_desc">after · down</)
+  const ended = { ...run, hook: 'after' as const, finishedAt: 2001, exitCode: 0, afterCode: 3 }
+  assert.match(renderBody(state({ runner: { ...runner, runs: [ended] } })), /c-row_meta">✓ 2s · after ✗ exit 3</)
 })

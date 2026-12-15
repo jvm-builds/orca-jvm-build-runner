@@ -39,6 +39,7 @@ const workspaceHost = (hostId: string, storage: Record<string, JsonValue> = {}, 
       'terminal.list': { terminals: [{ id: 'term-9' }], truncated: false },
       'terminal.focus': { focused: true },
       'terminal.close': { closed: true },
+      'terminal.sendText': { accepted: true },
       'notifications.show': { delivered: true },
       'statusBar.update': { ok: true }
     }
@@ -817,6 +818,91 @@ test('Maven: why plugins are still missing after it was asked for them', async (
 test('build times are only looked for where there is a Gradle build', async () => {
   const worker = await scanned(workspaceHost('local', {}, `${JAVA}/shop`, { ...MAVEN, trackBuildTimes: true }))
   assert.equal(await worker.request('build.times'), null)
+})
+
+/** The exit file of the nth started command, which its step file is named after. */
+const exitFileOf = (host: Host, nth = -1): string => /[\w:/.-]+\/runs\/[a-z0-9]+/.exec(commands(host).at(nth) ?? '')![0]
+
+const HOOKS = { before: 'docker compose up -d db', after: 'docker compose down', always: false }
+
+test('hooks: kept for the project, run from the worktree around the task, a failed after command told apart', async () => {
+  const host = workspaceHost('local')
+  const worker = await scanned(host)
+  const key = `${APP.projectPath}::build`
+  await assert.rejects(worker.request('hooks.save', { key, ...HOOKS, before: 'a\nb' }), /one line/)
+  const state = await worker.request('hooks.save', { key, ...HOOKS, after: ' docker compose down ' })
+  assert.deepEqual(state.hooks, [{ key, ...HOOKS }])
+  assert.deepEqual(host.data().storage.hooks, [{ key: `gradle:{${ROOT}}/shop|:app::build`, ...HOOKS }])
+
+  await worker.request('script.run', INPUT)
+  const [line] = commands(host)
+  assert.ok(line.includes(`echo before >| ${exitFileOf(host)}.step && ( cd ${ROOT} && eval 'docker compose up -d db' ) && echo 0 >| ${exitFileOf(host)}.step && cd ${SHOP} && ./gradlew :app:build`), line)
+  assert.ok(line.includes(`if [ $c -eq 0 ]; then echo after $c >> ${exitFileOf(host)}.step; ( cd ${ROOT} && eval '\\''docker compose down'\\'' )`), line)
+  assert.equal((await worker.request('runner.state')).runs[0].command, `cd ${SHOP} && ./gradlew :app:build`, 'rows show the task')
+
+  writeFileSync(`${exitFileOf(host)}.step`, 'before\n')
+  assert.equal((await worker.request('runner.state')).runs[0].hook, 'before')
+  assert.deepEqual(notices(host), [])
+  writeFileSync(`${exitFileOf(host)}.step`, '0\n')
+  await worker.request('runner.state')
+  await sleep(20)
+  assert.deepEqual(notices(host), ['✅ :app:build · before'])
+  writeFileSync(`${exitFileOf(host)}.step`, '0\nafter 0\n')
+  await worker.request('runner.state')
+  await sleep(20)
+  assert.deepEqual(notices(host), ['✅ :app:build · before', '✅ :app:build'], 'told while the after command runs')
+  writeFileSync(exitFileOf(host), '0 3\n')
+  const [run] = (await worker.request('runner.state')).runs
+  assert.deepEqual([run.exitCode, run.afterCode, run.hook], [0, 3, 'after'])
+  await sleep(20)
+  assert.deepEqual(notices(host), ['✅ :app:build · before', '✅ :app:build', '❌ :app:build · after'])
+
+  // Both empty: the task runs alone again.
+  assert.deepEqual((await worker.request('hooks.save', { key, before: '', after: ' ', always: true })).hooks, [])
+  await worker.request('script.run', INPUT)
+  assert.deepEqual(plainCommands(host).at(-1), `cd ${SHOP} && ./gradlew :app:build`)
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('hooks show in every worktree of the project, and go with a deleted command', async () => {
+  const host = twoWorktrees()
+  const worker = await mountWorker(plugin, { host })
+  const state = await worker.request('hooks.save', { key: `gradle:${ROOT}/tools::deploy`, ...HOOKS })
+  assert.deepEqual(state.hooks.map((one) => one.key), [`gradle:${ROOT}/shop::deploy`, `gradle:${ROOT}/tools::deploy`])
+  assert.deepEqual(host.data().storage.hooks, [{ key: 'gradle:{git:shop}::deploy', ...HOOKS }])
+  await worker.request('scripts.scan', {})
+  await worker.request('command.save', { buildId: `gradle:${ROOT}/shop`, module: null, name: 'Reset', line: 'clean' })
+  const [{ id }] = host.data().storage.commands as { id: string }[]
+  await worker.request('hooks.save', { key: `gradle:${ROOT}/shop::@${id}`, ...HOOKS })
+  const left = await worker.request('command.remove', { id })
+  assert.deepEqual(left.hooks.map((one) => one.key), [`gradle:${ROOT}/shop::deploy`, `gradle:${ROOT}/tools::deploy`])
+})
+
+test('■ on a task whose after command runs always: Ctrl+C, then the terminal closes once that command ended', async () => {
+  const host = workspaceHost('local')
+  const worker = await scanned(host)
+  const key = `${APP.projectPath}::build`
+  await worker.request('hooks.save', { key, ...HOOKS, always: true })
+  await worker.request('script.run', INPUT)
+  await worker.request('script.stop', { key })
+  await worker.request('script.stop', { key })
+  assert.deepEqual(host.callsOf('terminal.sendText'), [{ terminalId: 'term-9', text: '\x03' }], 'a second Ctrl+C would stop the after command')
+  assert.equal(host.callsOf('terminal.close').length, 0)
+  writeFileSync(`${exitFileOf(host)}.step`, '0\nafter 130\n')
+  await sleep(400)
+  assert.equal((await worker.request('runner.state')).runs[0].hook, 'after')
+  writeFileSync(exitFileOf(host), '130 0\n')
+  await sleep(600)
+  assert.deepEqual(host.callsOf('terminal.close'), [{ terminalId: 'term-9' }])
+  assert.deepEqual((await worker.request('runner.state')).runs, [])
+  assert.deepEqual(notices(host), ['✅ :app:build · before', '✅ :app:build · after'], 'not the task, which was stopped')
+
+  // Without "always", ■ closes the terminal at once.
+  await worker.request('hooks.save', { key, ...HOOKS })
+  await worker.request('script.run', INPUT)
+  await worker.request('script.stop', { key })
+  assert.equal(host.callsOf('terminal.sendText').length, 1)
+  assert.equal(host.callsOf('terminal.close').length, 2)
 })
 
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))

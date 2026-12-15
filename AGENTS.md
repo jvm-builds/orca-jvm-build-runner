@@ -50,7 +50,8 @@ Ask before changing one of these.
 - After a failed listing, nothing is retried until the person asks or the build files change.
 - Build files are not watched: they are compared at each scan.
 - A task starts on the first click, and nothing depends on a task's name.
-- Ctrl+C and closed terminals are silent: no notification.
+- Ctrl+C and closed terminals are silent: no notification. The commands before and after a task have notifications of
+  their own, and so does the after command that follows Ctrl+C.
 - A task started in another worktree does not move Orca there.
 - A module's Maven phase runs with `-pl … -am`, a goal with `-pl` alone.
 - No `package.json` scripts: duknd's Workspace Script Runner has them.

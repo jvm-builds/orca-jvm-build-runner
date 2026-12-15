@@ -21,8 +21,10 @@
   their groups, as IntelliJ shows them
 - ⚡ **One-click run**: click a task to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔗 **Your own commands**: chain tasks with `&&`, with completion over everything the build can run, and keep them under a name
+- 🪝 **Before and after**: a command of yours before a task (`docker compose up -d db`) and after it (`docker compose down`),
+  on success or every time
 - ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
-- 🔔 **Notifications** when a run ends (always, only failures, or never)
+- 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run tasks, and those you pinned ⭐
 - 🌿 **By worktree**: pins, counts and commands are shared by all worktrees of a project, and you can run or stop a task in another one without leaving yours
@@ -72,6 +74,7 @@ Hover a row for its actions:
 | ■ | Stop a running task: close its terminal |
 | ☆ / ★ | Pin to / unpin from the Frequent tab |
 | ✎ / 🗑 | Change or delete a command of your own (deleting takes a second click) |
+| ─●─ | Before / after: commands that run before or after the task (see [Before and after a task](#before-and-after-a-task)) |
 
 <kbd>Esc</kbd> clears the search box. The panel refreshes when you switch workspace or branch, and when you open or close terminals.
 
@@ -168,6 +171,37 @@ Command  -pl app -am install -DskipTests && -pl app spring-boot:run
 
 A command runs in one terminal. Its row and the status bar say which step is on (`2/2 bootRun`), and one notification
 follows at the end, which names the step that failed. ⟳ starts again from the first step, with the command as it is now.
+
+### Before and after a task
+
+**Before / after…** (─●─) on a row, a task or a command of your own, opens two fields:
+
+```text
+Before  docker compose up -d db
+After   docker compose down
+[x] Also when it fails or is stopped
+```
+
+- **Before** runs first. If it fails, the task does not start.
+- **After** runs once the task succeeded. With **Also when it fails or is stopped**, it runs every time: after a failure,
+  after a before command that failed, and after Ctrl+C or ■.
+- Both run in the task's terminal, from the worktree's folder, which is not the build's when the build is in a subfolder.
+  The editor shows that folder, so that you can write paths from there.
+  Write them as you would in that terminal: **Terminal: Shell syntax** says which shell it is.
+- The row and the status bar say which one runs: `before · docker compose up -d db`. A row with them shows ─●─ next to its
+  name, and its tooltip gives the whole command.
+- The task's own exit code says whether it failed. A failed after command is told apart: at the end of the row
+  (`✓ 2m 13s · after ✗ exit 1`).
+- Each of the three has its own notification when it ends, with the time it took: `✅ bootRun · before`, `✅ bootRun`,
+  `✅ bootRun · after`. With **Only failures**, only those that failed. What you stop with Ctrl+C or ■ stays silent, but
+  the after command that follows it is told.
+- ■ on a task whose after command runs every time types Ctrl+C in its terminal, waits for the after command to end
+  (30 seconds at most), then closes the terminal. ⟳ does the same before it starts the task again. A terminal you close
+  yourself may not leave the after command time to run.
+- They belong to the project, like pins: set once, they run in all its worktrees. Both fields empty, or **Remove**, takes
+  them away. A command typed to run once has none.
+- They only come from what you type here: no file of a repository can add a command to a click.
+- Gradle and Maven alike.
 
 ### Frequent and Running: one section per worktree
 
@@ -286,11 +320,17 @@ terminal saves the command's exit code to a small file when it ends, however it 
 ( trap 'echo $? >| <cache>/runs/<id>' EXIT; trap 'exit 130' INT TERM HUP; cd <build> && ./gradlew build )
 ```
 
-PowerShell does the same with `try { … } finally { … }`. While tasks run, the worker looks for their files
-once a second; nothing is read from your terminals. Between the steps of a command, the line also writes how many
-are done to `<id>.step`.
+With commands [before and after](#before-and-after-a-task) it, the line runs the before command first, and the after
+command in the EXIT trap, before it saves the codes of both: the task's alone says whether it failed. Each runs through
+`eval`, so that a typo fails that command alone. During the after command, Ctrl+C only stops that command.
 
-- Ctrl+C marks the run as stopped, and closing its terminal removes it: neither is notified.
+PowerShell does the same with `try { … } finally { … }`, and runs a hook as a script block. While tasks run, the worker
+looks for their files once a second; nothing is read from your terminals. Between the steps of a command, the line also
+writes how many are done to `<id>.step`, and there too when the before or the after command starts, with the
+task's exit code.
+
+- Ctrl+C marks the run as stopped, and closing its terminal removes it: neither is notified. An after
+  command that runs after Ctrl+C is.
 - Runs go on being followed when Orca restarts. Those that ended meanwhile are marked without a notification.
 - A finished run stays listed until you close its terminal; ⟳ runs it again.
 
@@ -305,9 +345,9 @@ You can delete the folder at any time: Gradle's tasks are then listed anew.
 | --- | --- |
 | `workspace:read` | Find the worktrees and their folders; list terminals to know which runs are still alive |
 | `workspace:write` | Go to a task's terminal |
-| `terminal:send` | Open a terminal that runs the task, and close it on stop or restart |
-| `notifications:show` | Tell you when a task finished |
-| `storage:own` | Keep runs, run counts, pins, your commands, and the builds not to load automatically |
+| `terminal:send` | Open a terminal that runs the task, and close it on stop or restart; type Ctrl+C in it first when its after command runs every time |
+| `notifications:show` | Tell you when a task, or a command before or after it, finished |
+| `storage:own` | Keep runs, run counts, pins, your commands, what runs before and after tasks, and the builds not to load automatically |
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
@@ -357,6 +397,7 @@ src/
     exit-files.ts         the files exit codes are saved to
     favorites.ts          pins and run counts, kept once per project
     commands.ts           the saved commands, kept once per project
+    hooks.ts              the commands before and after tasks, kept once per project
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
@@ -374,7 +415,8 @@ src/
     complete.ts           completion and notes for the command editor
     build-log.ts          finds builds in Gradle's logs
     build-times.ts        how long they took, by day and worktree
-    run-status.ts         saving the exit code, how a run ended, notification text
+    run-status.ts         how a run ended, where it is, notification text
+    hooks.ts              the line typed into the terminal: commands before and after the task, saving the exit code
     status-item.ts        what the status bar shows
     sections.ts           the Frequent and Running tabs: a section per worktree
     worktrees.ts          keys shared by the worktrees of a project
@@ -390,6 +432,7 @@ src/
     store.ts              panel state and actions (no DOM)
     editor.ts             the command editor's state and actions (no DOM)
     editor-box.ts         draws the command editor and reads its keys
+    hooks-box.ts          draws the before / after editor of a row
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
   fixtures/               sample builds and helpers for the tests

@@ -9,7 +9,7 @@ const SCAN: ScanResult = {
   builds: [],
   projects: [{ name: ':web', path: WEB, relPath: 'web', tool: 'gradle', target: { buildId: 'gradle:/repo', module: 'web' }, scripts: [{ name: 'dev', command: 'gradlew :web:dev' }] }]
 }
-const EMPTY: RunnerState = { runs: [], pins: [], sections: [] }
+const EMPTY: RunnerState = { runs: [], pins: [], hooks: [], sections: [] }
 const RUNNING: RunnerState = {
   ...EMPTY,
   runs: [{ id: 'run00001', tool: 'gradle', target: { buildId: 'gradle:/repo', module: 'web' }, key: `${WEB}::dev`, projectPath: WEB, projectName: ':web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
@@ -222,4 +222,35 @@ test('scans ask for open modules and the search; only a refresh scans again', as
     { open: ['gradle:/b|:orders'], query: 'depl' },
     { open: ['gradle:/b|:orders'], query: 'depl' }
   ])
+})
+
+test('the folder before and after commands run from: that of the row\'s worktree', async () => {
+  const row = { workspaceId: 'ws-2', key: 'gradle:/other|:web::dev', projectPath: 'gradle:/other|:web', projectName: ':web', script: 'dev', tool: 'gradle' as const, target: { buildId: 'gradle:/other', module: 'web' }, command: 'x', place: '', count: 1, pinned: true }
+  const section = { name: 'other', path: '/other', hint: '', current: false, rows: [row] }
+  const workspace = { id: 'ws-1', name: 'shop', path: '/shop' }
+  const { request } = fakeBridge({ 'scripts.scan': { workspace, projects: [], builds: [], notice: null }, 'runner.state': { ...EMPTY, sections: [section] } })
+  const store = createStore(request, () => undefined)
+  assert.equal(store.folderOf(row.key), '', 'nothing scanned yet')
+  await store.refresh()
+  assert.equal(store.folderOf(row.key), '/other')
+  assert.equal(store.folderOf('gradle:/shop|:web::dev'), '/shop')
+})
+
+test('the before / after editor: opens under a row, closes once saved, keeps a refusal to show', async () => {
+  const key = `${WEB}::dev`
+  const hooks = { before: 'up', after: 'down', always: true }
+  const saved: RunnerState = { ...EMPTY, hooks: [{ key, ...hooks }] }
+  const { calls, request } = fakeBridge({ 'hooks.save': saved })
+  const store = createStore(request, () => undefined)
+  store.showHooks(key)
+  assert.equal(await store.saveHooks(key, hooks), null)
+  assert.deepEqual(calls.at(-1), ['hooks.save', { key, ...hooks }])
+  assert.equal(store.get().hooksAt, null)
+  assert.deepEqual(store.hooksOf(key), hooks)
+  assert.equal(store.hooksOf(`${WEB}::other`), undefined)
+
+  const refusing = createStore(fakeBridge({ 'hooks.save': new Error('Write the before command on one line') }).request, () => undefined)
+  refusing.showHooks(key)
+  assert.equal(await refusing.saveHooks(key, hooks), 'Write the before command on one line')
+  assert.equal(refusing.get().hooksAt, key)
 })

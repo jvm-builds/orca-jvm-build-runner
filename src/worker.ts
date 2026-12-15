@@ -7,9 +7,10 @@ import { buildCommand, listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
 import { trimForPanel } from './core/filter'
-import { finishNotice, isFinished, nameOf, withExitFile } from './core/run-status'
+import { stopsGently, terminalLine } from './core/hooks'
+import { isFinished, nameOf, noticesOf } from './core/run-status'
 import { scriptKey } from './core/runner-state'
-import { buildSections } from './core/sections'
+import { buildSections, ownerOf } from './core/sections'
 import { statusItem } from './core/status-item'
 import { isDirectory, isWindows, quietIn } from './core/tool-run'
 import type { LastRun, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
@@ -22,6 +23,7 @@ import { createCommandHelp } from './services/command-help'
 import { commandsOf, createCommands } from './services/commands'
 import { createExitFiles } from './services/exit-files'
 import { createFavorites } from './services/favorites'
+import { createHooks } from './services/hooks'
 import { createListingQueue } from './services/listing-queue'
 import { createManualBuilds } from './services/manual-builds'
 import { createPanelOpener } from './services/orca-cli'
@@ -31,7 +33,7 @@ import { readSettings, type Settings } from './services/settings'
 import { createTaskLists } from './services/task-lists'
 import { closeTerminal, createWorkspaces, focusQuietly } from './services/workspace'
 
-/** Runs that ended longer ago than this were missed while Orca was closed: they get no notification. */
+/** What ended longer ago than this was missed while Orca was closed: it gets no notification. */
 const FRESH_MS = 30_000
 
 /** A panel that loads this soon after a click on the status bar was opened by it. */
@@ -40,8 +42,14 @@ const CLICK_MS = 20_000
 /** Build files must be still for this long before Gradle is asked about them without a click. */
 const SETTLE_MS = 5000
 
+/** How long ■ waits for the after command of a task it stopped with Ctrl+C, before it closes the terminal anyway. */
+const AFTER_STOP_MS = 30_000
+
+/** How often it looks whether that one ended. */
+const STOP_CHECK_MS = 250
+
 /** What to start: a run without what only starting it gives. */
-type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step'>
+type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step' | 'hooks' | 'hook' | 'skipped' | 'begunAt' | 'afterAt' | 'afterCode'>
 
 /** Whether a folder was deleted. A copy of the project in the temp folder, as agents make, was no worktree. */
 const isGone = (dir: string): boolean =>
@@ -54,6 +62,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   const workspaces = createWorkspaces(orca)
   const favorites = createFavorites(orca, workspaces.all)
   const commands = createCommands(orca, workspaces.all)
+  const hooks = createHooks(orca, workspaces.all)
   const last = createCell<LastRun | null>(orca, 'lastRun', (raw) => (isRun(raw) ? raw : null))
   const exits = createExitFiles(cacheDir())
   const manual = createManualBuilds(orca, workspaces.all)
@@ -98,16 +107,17 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     manualBuilds: manual.read
   })
 
-  const notify = async (ended: RunEntry[]): Promise<void> => {
+  const notify = async (moved: { was: RunEntry; now: RunEntry }[]): Promise<void> => {
     const { notify: when } = await readSettings(orca)
-    for (const run of ended) {
-      const notice = Date.now() - (run.finishedAt ?? 0) < FRESH_MS ? finishNotice(run, when) : null
-      if (!notice) continue
-      try {
-        const { delivered } = await orca.host.call('notifications.show', notice)
-        if (!delivered) orca.log(`the system refused the notification for ${nameOf(run)}`)
-      } catch (error) {
-        orca.log(`notification for ${nameOf(run)} failed: ${String(error)}`)
+    for (const { was, now } of moved) {
+      for (const { title, body, at } of noticesOf(was, now, when)) {
+        if (Date.now() - at >= FRESH_MS) continue
+        try {
+          const { delivered } = await orca.host.call('notifications.show', { title, body })
+          if (!delivered) orca.log(`the system refused the notification for ${nameOf(now)}`)
+        } catch (error) {
+          orca.log(`notification for ${nameOf(now)} failed: ${String(error)}`)
+        }
       }
     }
   }
@@ -117,13 +127,13 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
       const newest = ended.reduce((a, b) => ((b.finishedAt ?? 0) > (a.finishedAt ?? 0) ? b : a))
       // At once, so that the status bar update that follows shows it.
       void last.update(() => newest).catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
-      void notify(ended).catch((error) => orca.log(`notification failed: ${String(error)}`))
     },
+    moved: (moved) => void notify(moved).catch((error) => orca.log(`notification failed: ${String(error)}`)),
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
   close = async () => {
     queue.close()
-    return Promise.all([runs.close(), favorites.flush(), commands.flush(), last.flush(), manual.flush()])
+    return Promise.all([runs.close(), favorites.flush(), commands.flush(), hooks.flush(), last.flush(), manual.flush()])
   }
 
   const readState = async (): Promise<RunnerState> => {
@@ -135,10 +145,11 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     const { pins, usage } = await favorites.read()
     const saved = await savedCommands()
     const list = await runs.list()
+    const hooked = await hooks.list()
     const sections = buildSections({
       worktrees: all, current, runs: list, pins, usage, limit: settings.frequentLimit, nodesOf: ({ path }) => scanner.nodesOf(path, settings, saved)
     })
-    return { runs: list, pins: pins.flatMap((key) => expandKey(key, all)), sections }
+    return { runs: list, pins: pins.flatMap((key) => expandKey(key, all)), hooks: hooked, sections }
   }
 
   let shown = ''
@@ -191,17 +202,28 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     return buildCommand(build.dir, programFor(build, settings), steps, settings.shell, settings[build.tool].args, stepFile)
   }
 
-  /** Opens a terminal running the task, follows the run and counts it. Orca only goes there when it is in the focused worktree. */
+  /** The folder hooks run in: the worktree's. */
+  const rootOf = async (job: Job): Promise<string> =>
+    ownerOf(job, await workspaces.all())?.path ?? scanner.rootOf(job.target.buildId) ?? scanner.build(job.target.buildId).dir
+
+  /**
+   * Opens a terminal running the task with its hooks of now, follows the run and counts it. Orca only goes there when it
+   * is in the focused worktree.
+   */
   const start = async (job: Job): Promise<void> => {
     const settings = await readSettings(orca)
+    const around = await hooks.find(job.key)
     const id = exits.create()
+    const line = terminalLine(commandFor(job, settings, exits.stepPath(id)), {
+      exitFile: exits.path(id), stepFile: exits.stepPath(id), root: await rootOf(job), shell: settings.shell, ...(around ? { hooks: around } : {})
+    })
     const { terminalId } = await orca.host.call('terminal.create', {
       workspaceId: job.workspaceId,
       title: `${job.title ?? (job.line ? shortLine(job.line, job.tool) : job.script)} · ${job.projectName}`,
-      command: withExitFile(commandFor(job, settings, exits.stepPath(id)), exits.path(id), settings.shell)
+      command: line
     })
     const now = Date.now()
-    await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now })
+    await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now, ...(around ? { hooks: around } : {}) })
     // A command typed to run once is not remembered.
     if (!job.line || savedId(job.script)) await favorites.count(job.key, now)
     if (await workspaces.isHere(job).catch(() => true)) await focusQuietly(orca, terminalId)
@@ -297,9 +319,46 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     throw new Error(`Orca did not let the plugin close the terminal of ${nameOf(run)}. Go to that terminal to stop it.`)
   }
 
+  /** Runs being stopped with Ctrl+C, until their terminal is closed: a second Ctrl+C would stop their after command too. */
+  const stopping = new Map<string, Promise<void>>()
+
+  /** Types Ctrl+C, then closes the terminal once the after command ended, or after AFTER_STOP_MS. */
+  const stopGently = async (run: RunEntry): Promise<void> => {
+    // Already in its after command: Ctrl+C would only stop that.
+    if (run.hook !== 'after') {
+      const { accepted } = await orca.host.call('terminal.sendText', { terminalId: run.terminalId, text: '\x03' }).catch(() => ({ accepted: false }))
+      if (!accepted) return end(run)
+    }
+    for (const until = Date.now() + AFTER_STOP_MS; Date.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, STOP_CHECK_MS))
+      await runs.refresh()
+      const now = await runs.find(run.key)
+      // Its terminal was closed by hand meanwhile.
+      if (now?.id !== run.id) return
+      if (isFinished(now)) break
+    }
+    const now = await runs.find(run.key)
+    if (now?.id === run.id) await end(now)
+  }
+
+  /** Ends a run. One whose after command runs every time is stopped with Ctrl+C first, so that the command runs. */
+  const halt = (run: RunEntry): Promise<void> => {
+    if (isFinished(run) || !stopsGently(run.hooks)) return end(run)
+    const going = stopping.get(run.id)
+    if (going) return going
+    const stopped = stopGently(run).finally(() => stopping.delete(run.id))
+    stopping.set(run.id, stopped)
+    return stopped
+  }
+
   orca.panels.handle('script.stop', async ({ key }) => {
     const run = await runs.find(key)
-    if (run) await end(run)
+    if (run && stopsGently(run.hooks) && !isFinished(run)) {
+      // Its row shows the after command meanwhile.
+      void halt(run)
+        .catch((error) => orca.log(`stopping ${nameOf(run)} failed: ${String(error)}`))
+        .finally(() => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`)))
+    } else if (run) await end(run)
     return publish()
   })
 
@@ -307,12 +366,17 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     once(key, async () => {
       const run = await runs.find(key)
       if (!run) return
-      const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, ...before } = run
+      const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, ...before } = run
       const job = await upToDate(before)
-      await end(run)
+      await halt(run)
       await start(job)
     })
   )
+
+  orca.panels.handle('hooks.save', async ({ key, before, after, always }) => {
+    await hooks.set(key, { before, after, always })
+    return publish()
+  })
 
   orca.panels.handle('script.focus', async ({ key }) => {
     const run = await runs.find(key)
@@ -389,7 +453,10 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
 
   orca.panels.handle('command.remove', async ({ id }) => {
     const removed = await commands.remove(id)
-    if (removed) await favorites.forget(scriptKey(removed.build, savedScript(id)))
+    if (removed) {
+      await favorites.forget(scriptKey(removed.build, savedScript(id)))
+      await hooks.forget(scriptKey(removed.build, savedScript(id)))
+    }
     return publish()
   })
 }

@@ -1,9 +1,10 @@
 // The Frequent and Running tabs: one section per worktree. The same task is listed under several of them,
 // so a row does nothing when clicked: only its buttons do, and they name the worktree.
-import { progressOf, savedId } from '../core/command-line'
-import { formatDuration, nameOf, outcomeOf } from '../core/run-status'
+import { savedId } from '../core/command-line'
+import { hooksText, type Hooks } from '../core/hooks'
+import { formatDuration, nameOf, outcomeOf, whereOf } from '../core/run-status'
 import type { RunEntry, RunnerState, SectionRow, WorktreeSection } from '../core/types'
-import { empty, endText, esc, iconButton } from './html'
+import { empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
 import { ICONS, TOOL_ICONS } from './icons'
 
 const leadOf = (row: SectionRow, run: RunEntry | undefined): string => {
@@ -19,10 +20,10 @@ const metaOf = (row: SectionRow, run: RunEntry | undefined, now: number): string
   return text && `<span class="c-row_meta"${run ? '' : ` title="Run ${row.count} times in this project"`}>${esc(text)}</span>`
 }
 
-/** What every row needs to know: the runs by key, and the time. */
-type Marks = { runs: ReadonlyMap<string, RunEntry>; now: number }
+/** What every row needs to know: the runs and the hooks by key, the row whose hooks are edited, and the time. */
+type Marks = { runs: ReadonlyMap<string, RunEntry>; hooks: ReadonlyMap<string, Hooks>; hooksAt: string | null; now: number }
 
-const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, now }: Marks): string => {
+const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: allHooks, hooksAt, now }: Marks): string => {
   const run = runs.get(row.key)
   const outcome = run ? outcomeOf(run) : null
   const running = run !== undefined && outcome === null
@@ -38,17 +39,21 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, now }: Ma
   const id = section.current && !running ? savedId(row.script) : null
   const edit = id ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(id)}"`, 'is-quiet') : ''
   // A command typed to run once is not kept: there is nothing to pin.
-  const pin = run?.line && !savedId(row.script) ? '' : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
-  const progress = run && outcome !== 'success' ? progressOf(run) : null
+  const once = Boolean(run?.line && !savedId(row.script))
+  const pin = once ? '' : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
+  const hooks = allHooks.get(row.key)
+  // A command typed to run once has nothing to keep them for.
+  const around = once || running ? '' : hooksButton(hooks, where, data, hooks ? '' : 'is-quiet')
+  const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = running ? ' is-running' : outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''
   return `
-    <div class="c-row${state}" title="${esc([name, progress, row.command, row.place].filter(Boolean).join('\n'))}">
+    <div class="c-row${state}" title="${esc([name, progress, row.command, ...hooksText(hooks), row.place].filter(Boolean).join('\n'))}">
       <span class="c-row_icon">${leadOf(row, run)}</span>
-      <span class="c-row_name">${esc(name)}</span>
+      <span class="c-row_name">${esc(name)}</span>${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? row.place)}</span>
       ${metaOf(row, run, now)}
-      <span class="c-row_actions">${controls}${edit}${pin}</span>
-    </div>`
+      <span class="c-row_actions">${controls}${edit}${around}${pin}</span>
+    </div>${hooksSlot(row.key, hooksAt)}`
 }
 
 const sectionHtml = (section: WorktreeSection, rows: readonly SectionRow[], marks: Marks): string => `
@@ -64,22 +69,27 @@ const sectionHtml = (section: WorktreeSection, rows: readonly SectionRow[], mark
 const matching = (section: WorktreeSection, needle: string): SectionRow[] =>
   section.rows.filter((row) => [section.name, nameOf(row), row.place, row.command].some((text) => text.toLowerCase().includes(needle)))
 
-const marksOf = (runs: readonly RunEntry[]): Marks => ({ runs: new Map(runs.map((run) => [run.key, run])), now: Date.now() })
+const marksOf = (runs: readonly RunEntry[], hooks: RunnerState['hooks'], hooksAt: string | null): Marks => ({
+  runs: new Map(runs.map((run) => [run.key, run])),
+  hooks: new Map(hooks.map(({ key, ...one }) => [key, one])),
+  hooksAt,
+  now: Date.now()
+})
 
-export const frequentView = ({ sections, runs }: RunnerState, query: string): string => {
+export const frequentView = ({ sections, runs, hooks }: RunnerState, query: string, hooksAt: string | null = null): string => {
   const needle = query.trim().toLowerCase()
   const shown = sections.map((section) => ({ section, rows: needle ? matching(section, needle) : section.rows }))
   if (shown.every(({ rows }) => rows.length === 0)) {
     return needle ? empty('No matching tasks', 'Try another name, command or worktree.') : empty('Nothing here yet', 'Run or pin tasks and they show up here.')
   }
-  const marks = marksOf(runs)
+  const marks = marksOf(runs, hooks, hooksAt)
   const html = shown.filter(({ rows }) => !needle || rows.length > 0).map(({ section, rows }) => sectionHtml(section, rows, marks))
   const counted = sections.some((section) => section.rows.some((row) => row.count > 0))
   return html.join('') + (counted ? '<div class="c-footer"><button class="c-link_btn" data-action="clear-usage">Reset run counts</button></div>' : '')
 }
 
-export const runningView = ({ sections, runs }: RunnerState): string => {
-  const marks = marksOf(runs)
+export const runningView = ({ sections, runs, hooks }: RunnerState, hooksAt: string | null = null): string => {
+  const marks = marksOf(runs, hooks, hooksAt)
   const html = sections
     .map((section) => ({ section, rows: section.rows.filter((row) => marks.runs.has(row.key)) }))
     .filter(({ rows }) => rows.length > 0)

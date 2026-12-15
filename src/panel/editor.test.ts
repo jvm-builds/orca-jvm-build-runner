@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import type { RunnerState } from '../core/types'
 import { createEditor } from './editor'
 
-const RUNNER: RunnerState = { runs: [], pins: [], sections: [] }
+const RUNNER: RunnerState = { runs: [], pins: [], hooks: [], sections: [] }
 const INIT = { path: ':orders:seedDB', group: 'database' }
 const NEW = { node: 'gradle:/b', buildId: 'gradle:/b', tool: 'gradle' as const, module: null, name: '', line: '' }
 const HELP = { items: [INIT, { path: ':orders:seedDBs' }], more: 0, from: 0, to: 8, done: false, notes: [], source: 'listed' }
