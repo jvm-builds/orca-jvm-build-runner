@@ -14,7 +14,7 @@ export type Outcome = 'success' | 'failure' | 'stopped'
 
 export const isFinished = (run: RunEntry): boolean => run.finishedAt !== undefined
 
-const outcomeOfCode = (code: number): Outcome =>
+export const outcomeOfCode = (code: number): Outcome =>
   code === 0 ? 'success' : code === STOPPED_EXIT_CODE || WINDOWS_CTRL_C.includes(code) ? 'stopped' : 'failure'
 
 /** How a run ended, or null while it runs. */
@@ -53,7 +53,7 @@ export const whereOf = (run: RunEntry): string | null => {
 }
 
 /** Where a failed run ended, when it had several steps: " at step 1 of 2, :orders:seedDB". */
-const failedStep = ({ line, step = 0 }: RunEntry): string => {
+export const failedStep = ({ line, step = 0 }: RunEntry): string => {
   const steps = line ? stepsOf(line) : []
   return steps.length > 1 ? ` at step ${step + 1} of ${steps.length}, ${steps[step]?.join(' ')}` : ''
 }

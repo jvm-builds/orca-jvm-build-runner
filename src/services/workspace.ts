@@ -1,8 +1,9 @@
 // The worktrees Orca lists, the focused one, and their terminals.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { ownerOf } from '../core/sections'
+import { isWindows } from '../core/tool-run'
 import type { RunEntry, WorkspaceInfo } from '../core/types'
-import type { Worktree } from '../core/worktrees'
+import { worktreeAt, type Worktree } from '../core/worktrees'
 
 export type Place = {
   /** Every worktree and folder on this machine; remote ones cannot be scanned. */
@@ -74,6 +75,12 @@ export const createWorkspaces = (orca: OrcaWorkerApi) => {
         (rows) => rows.filter((row) => !row.remote),
         () => []
       ),
+    /** The worktree a folder is in, such as the one an agent works in. Undefined when Orca does not list it. */
+    at: async (dir: string): Promise<Worktree | undefined> => {
+      const find = async (fresh: boolean): Promise<Worktree | undefined> => worktreeAt(dir, (await list(fresh)).filter((row) => !row.remote), isWindows())
+      // Agents often start in a worktree that was just made.
+      return (await find(false)) ?? find(true)
+    },
     /** Whether a task runs in the focused worktree. */
     isHere: async (target: Pick<RunEntry, 'workspaceId' | 'projectPath'>): Promise<boolean> => {
       const { all, current } = await place()

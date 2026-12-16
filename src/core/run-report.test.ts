@@ -1,0 +1,54 @@
+import { assert, test } from 'orca/testing'
+import { isDone, outputOf, reportOf } from './run-report'
+import type { RunEntry } from './types'
+
+const run = (more: Partial<RunEntry> = {}): RunEntry => ({
+  id: 'run00001', key: 'k', projectPath: 'p', projectName: ':app', script: 'test', tool: 'gradle', target: { buildId: 'gradle:/b', module: 'app' },
+  terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, ...more
+})
+const ended = (exitCode: number, more: Partial<RunEntry> = {}) => run({ exitCode, finishedAt: 48_000, ...more })
+const hooks = { before: 'db up', after: 'server start', always: false }
+
+test('says how a run ended, or that it goes on', () => {
+  assert.equal(reportOf(ended(0), 0), '":app:test" succeeded in 48s.')
+  assert.equal(reportOf(ended(1), 0), '":app:test" failed (exit code 1) after 48s.')
+  assert.equal(reportOf(ended(130), 0), '":app:test" was stopped after 48s.')
+  assert.equal(reportOf(run(), 45_000), '":app:test" is still running after 45s.')
+})
+
+test('says which step of a command failed', () => {
+  const line = ':app:seedDB && :app:war'
+  assert.equal(reportOf(ended(1, { title: 'Deploy', line, step: 1, target: { buildId: 'gradle:/b', module: '' } }), 0), '"Deploy" failed at step 2 of 2, :app:war (exit code 1) after 48s.')
+})
+
+test('a task is done while its after command goes on, as one that starts a server does', () => {
+  const now = run({ hooks, hook: 'after', exitCode: 0, afterAt: 30_000 })
+  assert.equal(isDone(now), true)
+  assert.equal(reportOf(now, 90_000), '":app:test" succeeded in 30s. Its after command is still running: server start')
+  assert.equal(reportOf({ ...now, finishedAt: 40_000, afterCode: 2 }, 0), '":app:test" succeeded in 30s. Its after command failed (exit code 2): server start')
+  assert.equal(isDone(run({ hooks, hook: 'before' })), false)
+})
+
+test('a before command that failed: the task did not start', () => {
+  assert.equal(reportOf(ended(1, { hooks, hook: 'before' }), 0), '":app:test" did not start: its before command failed (exit code 1): db up')
+})
+
+const RUN = { id: 'run00001', command: 'cd /ws/shop && ./gradlew :app:test' }
+
+test('the typed line can go on after the row that names the files', () => {
+  const posix = ["$ ( trap 'echo $? >| /cache/runs/run00001' EXIT; trap 'exit 130' INT TERM HUP; cd /ws/sh", 'op && ./gradlew :app:t', 'est )', '> Task :app:test']
+  assert.equal(outputOf(posix, RUN), '> Task :app:test')
+  const powershell = ["PS> & { $code = 130; try { ... } finally { [IO.File]::WriteAllText('/cache/runs/run00001', ", '"$code") } }', '> Task :app:test']
+  assert.equal(outputOf(powershell, RUN), '> Task :app:test')
+  // Output that only looks like its end.
+  assert.equal(outputOf(["$ ( trap 'echo $? >| /cache/runs/run00001' EXIT; cd /ws/shop && ./gradlew :app:test )", 'done (ok)'], RUN), 'done (ok)')
+})
+
+test('keeps the end of the output, without the line the plugin typed', () => {
+  const typed = ["$ ( trap 'echo $? >| /cache/runs/run00001' EXIT; cd /b &&", './gradlew :app:test >| /cache/runs/run00001.step )']
+  assert.equal(outputOf([...typed, '', '> Task :app:test', '', '', '', 'BUILD SUCCESSFUL   ', ''], RUN), '> Task :app:test\n\nBUILD SUCCESSFUL')
+  // Scrolled out of what was read.
+  assert.equal(outputOf(['a', 'b'], RUN), 'a\nb')
+  assert.equal(outputOf(Array.from({ length: 200 }, (_, i) => `line ${i}`), RUN).split('\n').length, 60)
+  assert.ok(outputOf(['x'.repeat(20_000)], RUN).length < 7000)
+})

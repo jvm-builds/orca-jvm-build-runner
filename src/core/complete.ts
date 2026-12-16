@@ -204,3 +204,15 @@ export const notesOn = (index: TaskIndex, line: string, module: string | null, a
   })
   return [...new Set(notes.filter(Boolean))]
 }
+
+/**
+ * The tasks of a line that the index does not have. Maven takes a goal of any plugin, whether the poms name it or not,
+ * and Gradle a bare name that any module has.
+ */
+export const unknownTasks = (index: TaskIndex, line: string): string[] =>
+  stepsOf(line).flatMap((step) =>
+    step
+      .filter((_, i) => isTask(step, i, index.tool))
+      .map((word) => fullPath(index, word, null))
+      .filter((path) => !index.byPath.has(path.toLowerCase()) && !(index.tool === 'gradle' ? index.modules.has(path.toLowerCase()) : path.includes(':')))
+  )

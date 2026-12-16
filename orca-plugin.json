@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
@@ -50,7 +50,24 @@
         "command": "show-frequent"
       }
     ],
+    "mcpServers": [
+      {
+        "name": "jvm-builds",
+        "command": "node",
+        "args": [
+          "-e",
+          "const {join}=require('path'),{homedir}=require('os'),e=process.env,w=process.platform,h=homedir();import(require('url').pathToFileURL(join(e.JVM_BUILD_RUNNER_DIR||join(w==='win32'?e.LOCALAPPDATA||join(h,'AppData','Local'):w==='darwin'?join(h,'Library','Caches'):e.XDG_CACHE_HOME||join(h,'.cache'),'orca-jvm-build-runner'),'agent','mcp.mjs')).href).catch(()=>{console.error('The JVM Build Runner plugin has not run yet: open Orca and check that it is enabled.');process.exit(1)})"
+        ]
+      }
+    ],
     "settings": [
+      {
+        "key": "agentsRunTasks",
+        "title": "Agents: Let agents run tasks",
+        "description": "Agents that Orca starts can list and run the tasks and saved commands of their worktree, and read the end of a run's output. They then start tasks without a click.",
+        "type": "boolean",
+        "default": false
+      },
       {
         "key": "gradleDistribution",
         "title": "Gradle: Distribution",
@@ -224,6 +241,9 @@
     },
     {
       "kind": "terminal:send"
+    },
+    {
+      "kind": "terminal:read"
     },
     {
       "kind": "storage:own"

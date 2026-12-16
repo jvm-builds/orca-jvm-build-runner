@@ -4,7 +4,7 @@ import { savedId } from '../core/command-line'
 import { hooksText, type Hooks } from '../core/hooks'
 import { formatDuration, nameOf, outcomeOf, whereOf } from '../core/run-status'
 import type { RunEntry, RunnerState, SectionRow, WorktreeSection } from '../core/types'
-import { empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
+import { agentMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
 import { ICONS, TOOL_ICONS } from './icons'
 
 const leadOf = (row: SectionRow, run: RunEntry | undefined): string => {
@@ -49,7 +49,7 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   return `
     <div class="c-row${state}" title="${esc([name, progress, row.command, ...hooksText(hooks), row.place].filter(Boolean).join('\n'))}">
       <span class="c-row_icon">${leadOf(row, run)}</span>
-      <span class="c-row_name">${esc(name)}</span>${hooksMark(hooks)}
+      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? row.place)}</span>
       ${metaOf(row, run, now)}
       <span class="c-row_actions">${controls}${edit}${around}${pin}</span>
@@ -94,5 +94,5 @@ export const runningView = ({ sections, runs, hooks }: RunnerState, hooksAt: str
     .map((section) => ({ section, rows: section.rows.filter((row) => marks.runs.has(row.key)) }))
     .filter(({ rows }) => rows.length > 0)
     .map(({ section, rows }) => sectionHtml(section, rows, marks))
-  return html.join('') || empty('No tasks running', 'Tasks you start from this panel show up here.')
+  return html.join('') || empty('No tasks running', 'Tasks you or your agents start show up here.')
 }

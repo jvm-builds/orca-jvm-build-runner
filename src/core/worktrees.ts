@@ -30,6 +30,14 @@ export const worktreeOf = (key: string, worktrees: readonly Worktree[]): Worktre
   return deepest
 }
 
+/** The deepest worktree that holds a folder, whose path is written as its system does. */
+export const worktreeAt = (dir: string, worktrees: readonly Worktree[], ignoreCase: boolean): Worktree | undefined => {
+  const same = (path: string): string => (ignoreCase ? path.toLowerCase() : path)
+  const folder = same(dir.replace(/\\/g, '/'))
+  const holding = worktrees.filter(({ path }) => folder === same(path) || folder.startsWith(`${same(path)}/`))
+  return holding.sort((a, b) => b.path.length - a.path.length)[0]
+}
+
 /** The shared key of a script key. A key that is shared already, or of a folder Orca does not list, stays as it is. */
 export const shareKey = (key: string, worktrees: readonly Worktree[]): string => {
   const owner = worktreeOf(key, worktrees)

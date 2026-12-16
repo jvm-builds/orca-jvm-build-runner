@@ -2,7 +2,7 @@
 // for Gradle its last list answers, or the list of the same build in another worktree, or the build files.
 import type { BuildDef, GradleBuild, ModuleTasks } from '../core/build'
 import { lineError } from '../core/command-line'
-import { complete, completeLine, indexMaven, indexTasks, notesOn, type TaskIndex } from '../core/complete'
+import { complete, completeLine, indexMaven, indexTasks, notesOn, unknownTasks, type TaskIndex } from '../core/complete'
 import { mavenLine } from '../core/maven-words'
 import { byUse, splitKey } from '../core/runner-state'
 import type { CommandHelp, UsageEntry } from '../core/types'
@@ -10,6 +10,8 @@ import { expandKey, shareKey, type Worktree } from '../core/worktrees'
 import type { TaskLists } from './task-lists'
 
 type Known = { index: TaskIndex; source: CommandHelp['source'] }
+
+export type CommandHelper = ReturnType<typeof createCommandHelp>
 
 export const createCommandHelp = (lists: TaskLists) => {
   /** Made once per list: a big build has thousands of tasks, and every key press asks. */
@@ -48,6 +50,11 @@ export const createCommandHelp = (lists: TaskLists) => {
   }
 
   return {
+    /** The tasks of a line that the build is not known to have. `certain`: the tool listed all it has. */
+    unknown: (build: BuildDef, line: string, worktrees: readonly Worktree[]): { tasks: string[]; certain: boolean } => {
+      const { index, source } = known(build, null, worktrees)
+      return { tasks: unknownTasks(index, line), certain: source === 'listed' }
+    },
     /** Suggestions for the word at the cursor, and what to know about the rest of the line. */
     help: (build: BuildDef, module: string | null, line: string, cursor: number, usage: readonly UsageEntry[], worktrees: readonly Worktree[]): CommandHelp => {
       const { index, source } = known(build, module, worktrees)

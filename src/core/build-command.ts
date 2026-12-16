@@ -7,8 +7,8 @@ import type { ShellSyntax, Tool } from './types'
 export const shellQuote = (value: string): string =>
   /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`
 
-/** Quotes a value for PowerShell: single quotes, with embedded ones doubled. */
-export const powershellQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`
+/** Quotes a value for PowerShell: single quotes, with embedded ones doubled. Typographic ones end a string there too. */
+export const powershellQuote = (value: string): string => `'${value.replace(/['\u2018-\u201b]/g, '$&$&')}'`
 
 /** Quotes one argument in the shell's own way, only when it needs it. */
 export const argQuote =

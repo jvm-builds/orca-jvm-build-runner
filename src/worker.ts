@@ -16,6 +16,8 @@ import { isDirectory, isWindows, quietIn } from './core/tool-run'
 import type { LastRun, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
 import { expandKey, type Worktree } from './core/worktrees'
 import type { LineInput } from './protocol'
+import { startAgentServer } from './services/agent-server'
+import { createAgentTools, type AgentJob } from './services/agent-tools'
 import { createBuildLogs } from './services/build-logs'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
@@ -57,8 +59,8 @@ const isGone = (dir: string): boolean =>
 
 let close: (() => Promise<unknown>) | undefined
 
-/** `openPanel` shows the plugin's panel in Orca's sidebar. */
-export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorkerApi): void => {
+/** `openPanel` shows the plugin's panel in Orca's sidebar. `agentWaitMs`: how long an agent waits for a run; only tests say. */
+export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: number) => (orca: OrcaWorkerApi): void => {
   const workspaces = createWorkspaces(orca)
   const favorites = createFavorites(orca, workspaces.all)
   const commands = createCommands(orca, workspaces.all)
@@ -133,6 +135,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   })
   close = async () => {
     queue.close()
+    agents.close()
     return Promise.all([runs.close(), favorites.flush(), commands.flush(), hooks.flush(), last.flush(), manual.flush()])
   }
 
@@ -208,9 +211,9 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
 
   /**
    * Opens a terminal running the task with its hooks of now, follows the run and counts it. Orca only goes there when it
-   * is in the focused worktree.
+   * is in the focused worktree, and never with `quiet`.
    */
-  const start = async (job: Job): Promise<void> => {
+  const start = async (job: Job, quiet = false): Promise<void> => {
     const settings = await readSettings(orca)
     const around = await hooks.find(job.key)
     const id = exits.create()
@@ -226,7 +229,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now, ...(around ? { hooks: around } : {}) })
     // A command typed to run once is not remembered.
     if (!job.line || savedId(job.script)) await favorites.count(job.key, now)
-    if (await workspaces.isHere(job).catch(() => true)) await focusQuietly(orca, terminalId)
+    if (!quiet && (await workspaces.isHere(job).catch(() => true))) await focusQuietly(orca, terminalId)
   }
 
   /**
@@ -257,20 +260,39 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     return publish()
   }
 
+  /** Runs it, unless it runs already: answers with that run then. */
+  const startUnlessRunning = async (job: Job, quiet = false): Promise<RunEntry | undefined> => {
+    await runs.refresh()
+    const previous = await runs.find(job.key)
+    if (previous && !isFinished(previous)) return previous
+    // Finished: run it again in a fresh terminal, replacing the old one.
+    if (previous) await closeTerminal(orca, previous)
+    await start(job, quiet)
+    return undefined
+  }
+
   /** Runs it, or goes to its terminal when it runs already. */
   const run = (job: Job): Promise<RunnerState> =>
     once(job.key, async () => {
-      await runs.refresh()
-      const previous = await runs.find(job.key)
-      if (previous && !isFinished(previous)) return focusQuietly(orca, previous.terminalId)
-      // Finished: run it again in a fresh terminal, replacing the old one.
-      if (previous) await closeTerminal(orca, previous)
-      await start(job)
+      const running = await startUnlessRunning(job)
+      if (running) await focusQuietly(orca, running.terminalId)
     })
 
   const jobOf = ({ workspaceId, projectPath, projectName, tool, target }: RunInput, script: string): Job => ({
     key: scriptKey(projectPath, script), workspaceId, projectPath, projectName, script, tool, target
   })
+
+  /** Runs what an agent asked for. The person stays where they are. */
+  const launch = async ({ input, line }: AgentJob): Promise<{ run: RunEntry | undefined; already: boolean }> => {
+    const job: Job = { ...jobOf(input, input.script), agent: true }
+    const ready = line ? { ...job, line } : await upToDate(job)
+    // Being started by a click right now counts as running.
+    let already = true
+    await once(ready.key, async () => {
+      already = (await startUnlessRunning(ready, true)) !== undefined
+    })
+    return { run: await runs.find(ready.key), already }
+  }
 
   // A click on the status bar item, or "Show frequent tasks" in Orca's command palette.
   let clickedAt = 0
@@ -362,15 +384,50 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     return publish()
   })
 
+  /** Ends a run and starts it again, with its command as it is now. Whose run it is does not change. */
+  const restart = async (run: RunEntry, quiet = false): Promise<void> => {
+    const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, ...before } = run
+    const job = await upToDate(before)
+    await halt(run)
+    await start(job, quiet)
+  }
+
   orca.panels.handle('script.restart', ({ key }) =>
     once(key, async () => {
       const run = await runs.find(key)
       if (!run) return
-      const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, ...before } = run
-      const job = await upToDate(before)
-      await halt(run)
-      await start(job)
+      // Now the person started it.
+      const { agent: _agent, ...own } = run
+      await restart(own)
     })
+  )
+
+  /** Restarts a run for an agent, and tells the person when it was theirs. Undefined when it is being started already. */
+  const restartForAgent = async (run: RunEntry): Promise<RunEntry | undefined> => {
+    let done = false
+    await once(run.key, async () => {
+      // One that ended is started anew, as run_task does: it is the agent's then.
+      await restart(isFinished(run) ? { ...run, agent: true } : run, true)
+      done = true
+    })
+    if (!done) return undefined
+    if (!run.agent && !isFinished(run) && (await readSettings(orca)).notify !== 'never') {
+      await orca.host
+        .call('notifications.show', { title: `🔄 ${nameOf(run)}`, body: 'An agent restarted it' })
+        .catch((error) => orca.log(`notification for ${nameOf(run)} failed: ${String(error)}`))
+    }
+    return runs.find(run.key)
+  }
+
+  const stopForAgent = async (run: RunEntry): Promise<void> => {
+    await halt(run)
+    await publish()
+  }
+
+  const agents = startAgentServer(
+    cacheDir(),
+    createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent }, agentWaitMs),
+    (message) => orca.log(message)
   )
 
   orca.panels.handle('hooks.save', async ({ key, before, after, always }) => {

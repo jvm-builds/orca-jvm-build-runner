@@ -143,6 +143,8 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
       scanning = next.catch(() => undefined)
       return (last = await next)
     },
+    /** The builds of any worktree with every task, as their files are now. What the panel shows stays as it is. */
+    tasksIn: (root: string, settings: Settings): Promise<Pick<ScanResult, 'projects' | 'builds'>> => listTasks(look(root, settings).builds, settings),
     /** Resolves once no scan is on its way: what it finds need not be looked for again. */
     settled: (): Promise<unknown> => scanning,
     /** The last scan when it was of this workspace: searching it or opening a module needs no new one. */

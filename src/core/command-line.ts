@@ -2,7 +2,7 @@
 // is a run of its own, started once the one before succeeded. In a single Gradle run the order is not certain:
 // with org.gradle.parallel, Gradle may finish the last task typed before it starts the first.
 import { TOOLS } from './tools'
-import type { Tool } from './types'
+import type { ShellSyntax, Tool } from './types'
 
 /** Whether a word of a step names a task: not an option, nor an option's value. */
 export const isTask = (step: readonly string[], i: number, tool: Tool): boolean => !step[i].startsWith('-') && !(i > 0 && TOOLS[tool].optionsWithValue.has(step[i - 1]))
@@ -68,6 +68,13 @@ export const lineError = (line: string): string | null => {
   if (words.some((word) => !word.quoted && /^[;|&]+$|;$/.test(word.text))) return 'Separate the steps with &&.'
   return null
 }
+
+/**
+ * A sign in the words of a line that a shell may act on although the word is quoted, or null. A control character is a
+ * key press in a terminal. From PowerShell, Windows runs "gradlew.bat" through cmd.exe, which reads these signs again.
+ */
+export const shellSign = (line: string, shell: ShellSyntax): string | null =>
+  (shell === 'powershell' ? /[\p{Cc}&|<>^%"\u2018-\u201f]/u : /\p{Cc}/u).exec(stepsOf(line).flat().join(' '))?.[0] ?? null
 
 /** Writes a word back into a line, quoted when it would not be read as one word otherwise. */
 export const quoteWord = (word: string): string => (word !== '' && !/[\s"']|&&/.test(word) ? word : word.includes('"') ? `'${word}'` : `"${word}"`)

@@ -29,6 +29,20 @@ declare module 'node:fs/promises' {
   export function open(path: string, flags: 'r'): Promise<FileHandle>
 }
 
+declare module 'node:http' {
+  export type IncomingMessage = AsyncIterable<Uint8Array> & { method?: string; headers: Record<string, string | undefined> }
+  export type ServerResponse = { writeHead(status: number, headers?: Record<string, string>): ServerResponse; end(body?: string): void }
+  export type Server = {
+    listen(port: number, host: string, done: () => void): void
+    address(): { port: number } | string | null
+    on(event: 'error', listener: (error: Error) => void): void
+    close(): void
+    closeAllConnections(): void
+    unref(): void
+  }
+  export function createServer(answer: (request: IncomingMessage, response: ServerResponse) => void): Server
+}
+
 declare module 'node:crypto' {
   export function createHash(algorithm: 'sha256'): { update(text: string): { digest(encoding: 'hex'): string } }
 }
@@ -44,6 +58,7 @@ declare module 'node:child_process' {
   export type ChildProcess = {
     pid?: number
     exitCode: number | null
+    stdin: { write(text: string): void } | null
     stdout: Stream | null
     stderr: Stream | null
     kill(signal?: string): boolean
@@ -57,7 +72,7 @@ declare module 'node:child_process' {
   export function spawn(
     command: string,
     args: string[],
-    options?: { windowsHide?: boolean; detached?: boolean; stdio?: ['ignore', 'pipe', 'ignore']; env?: Record<string, string | undefined> }
+    options?: { cwd?: string; windowsHide?: boolean; detached?: boolean; stdio?: ['ignore', 'pipe', 'ignore']; env?: Record<string, string | undefined> }
   ): ChildProcess
   export function execFile(
     file: string,

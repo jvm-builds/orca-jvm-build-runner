@@ -6,7 +6,7 @@ import { hooksText, type Hooks } from '../core/hooks'
 import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
 import type { BuildInfo, RunEntry, ScriptInfo, ScriptProject, Tool } from '../core/types'
-import { askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
+import { agentMark, askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
 import { timesView } from './times-view'
@@ -54,7 +54,7 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
     <div class="c-row${state}${deleting ? ' is-asking' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script, progress, hooks))}">
       <span class="c-row_icon">${icon}</span>
-      <span class="c-row_name">${esc(name)}</span>${hooksMark(hooks)}
+      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? describe(script, project.tool))}</span>
       ${run && finished ? `<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
       <span class="c-row_actions">${runControls}${ofCommand}${around}${pinButton}</span>

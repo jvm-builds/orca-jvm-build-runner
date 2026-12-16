@@ -24,7 +24,7 @@ All three checks must pass before a change is done.
 - **Automatic loading**: a listing without a click, of a Gradle build the panel shows open. It is **due** when the build
   has no list, or its build files changed.
 - **Saved command**: a command line of the person's own. Each side of `&&` is a **step**, a run of the tool of its own.
-- **Run**: one task or command started from the panel, in its own terminal.
+- **Run**: one task or command started from the panel or by an agent, in its own terminal.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
   worktrees share them.
 
@@ -46,7 +46,10 @@ Ask before changing one of these.
 
 - **Only a Gradle listing runs unasked.** `gradlew` and `mvnw` run the repo's own code. With "Gradle: List tasks
   automatically" on, the default, a build's tasks are listed once the person sees it open, with no question first. Tasks
-  and Maven never start without a click, and the README says plainly what runs and how to turn it off.
+  and Maven never start without a click, or an agent's call with "Agents: Let agents run tasks" on, which is off by
+  default. The README says plainly what runs and how to turn it off.
+- **Agents run tasks and saved commands, no other shell commands**, and change nothing the person saved. Only an exact name
+  starts something. They may restart a run of the person, who is told, but only stop those an agent started.
 - After a failed listing, nothing is retried until the person asks or the build files change.
 - Build files are not watched: they are compared at each scan.
 - A task starts on the first click, and nothing depends on a task's name.
@@ -61,7 +64,7 @@ Ask before changing one of these.
 - **Keep the status bar item in the manifest.** Without one, Orca stops the idle worker, and runs are no longer followed.
 - **Orca gives workers few environment variables**: no `JAVA_HOME`, and sometimes a PATH without Java. That is why
   `src/services/tool-env.ts` asks the person's shell. Do not go back to `process.env`.
-- **Those variables can hold secrets**: never save or log them.
+- **Those variables can hold secrets**: never save or log them. The same goes for a run's output, which is only read to answer an agent.
 - Orca tells plugins neither when a command ends (hence the exit files) nor how to open their own panel (hence
   `orca plugin open`).
 - Orca reloads a folder loaded with `plugin dev load` on every save. New capabilities need a new approval.

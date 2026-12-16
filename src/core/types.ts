@@ -103,6 +103,8 @@ export type RunEntry = ScriptRef & {
   workspaceId: string
   tool: Tool
   target: BuildTarget
+  /** An agent started it, and may stop it. One the person started stays theirs when an agent restarts it while it runs. */
+  agent?: true
   /** The name of a saved command. */
   title?: string
   /** What a saved command, or one typed to run once, runs: `script` and the module say it for all others. */

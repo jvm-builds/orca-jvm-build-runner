@@ -25,6 +25,10 @@ export const listAllButton = (tool: Tool, buildId: string, text = `List all ${to
 export const hooksMark = (hooks: Hooks | undefined): string =>
   hooks ? `<span class="c-row_hooks" title="${esc(hooksText(hooks).join('\n'))}" aria-label="Has commands before or after it">${ICONS.hooks}</span>` : ''
 
+/** Shows, next to a row's name, that an agent started its run. */
+export const agentMark = (run: RunEntry | undefined): string =>
+  run?.agent ? `<span class="c-row_agent" title="Started by an agent" aria-label="Started by an agent">${ICONS.agent}</span>` : ''
+
 /** The button that opens the before / after editor of a row, lit when it has some. */
 export const hooksButton = (hooks: Hooks | undefined, name: string, data: string, extra = ''): string =>
   iconButton('hooks', 'hooks-edit', `Before / after ${name}…`, data, [extra, hooks ? 'is-set' : ''].filter(Boolean).join(' '))

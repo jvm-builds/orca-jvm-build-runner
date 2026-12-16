@@ -25,6 +25,8 @@
   on success or every time
 - ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
 - 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
+- 🤖 **Runs from an agent's chat** (off by default): ask an agent in Orca to "run the orders tests" or "reset the DB, then
+  start the app", and it starts your tasks and commands in this panel. See [Agents](#agents)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run tasks, and those you pinned ⭐
 - 🌿 **By worktree**: pins, counts and commands are shared by all worktrees of a project, and you can run or stop a task in another one without leaving yours
@@ -203,6 +205,35 @@ After   docker compose down
 - They only come from what you type here: no file of a repository can add a command to a click.
 - Gradle and Maven alike.
 
+### Agents
+
+With **Agents: Let agents run tasks** on, the agents that Orca starts can run what the panel runs, from their chat:
+
+| You ask | It runs |
+| --- | --- |
+| "Run the orders tests" | `:orders:test` |
+| "Clean, then build orders and billing" | `clean && :orders:build :billing:build` |
+| "Reset DB and run" | your command of that name |
+| "Restart the app" | the `:orders:bootRun` that is running, again |
+
+- **Turn it on, then start a new agent**: one that was already there may not see the change. A `claude` you type in a
+  terminal yourself does not get the tools.
+- Their runs are like yours: a terminal of their own, the commands before and after, notifications, run counts and ■. A
+  small robot next to the name marks them. They run in the agent's worktree, and Orca stays where you are.
+- The agent gets the exit code, the time it took, the step that failed and the end of the output: 60 lines at most. After
+  45 seconds it is told that the task still runs, and can ask again.
+- A task that runs already is not started twice.
+- **Names are exact.** The agent looks yours up from your words, but one that does not exist starts nothing: it gets the
+  closest ones.
+- **Your runs stay yours.** An agent can restart one, and a notification tells you (unless they are set to **Never**). It
+  can only stop what an agent started. A run of an agent that you restart becomes yours.
+- They run tasks, with their options, and your commands; no other shell commands. They cannot add or change your commands,
+  nor those before and after a task.
+- Gradle and Maven alike.
+
+> **Tasks then start without a click**, and they run the repository's own code. The agent, and so the service behind it,
+> gets the end of their output, with any secret they print.
+
 ### Frequent and Running: one section per worktree
 
 The worktree you are in comes first, then the others of the same project. Worktrees of other projects show only
@@ -243,6 +274,7 @@ deletes its logs after 14.
 
 | Setting | Description | Default |
 | --- | --- | --- |
+| Agents: Let agents run tasks | Agents that Orca starts can list and run the tasks and commands of their worktree, and read the end of a run's output: see [Agents](#agents) | off |
 | Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every run and task listing, e.g. `--offline` | empty |
@@ -325,7 +357,7 @@ command in the EXIT trap, before it saves the codes of both: the task's alone sa
 `eval`, so that a typo fails that command alone. During the after command, Ctrl+C only stops that command.
 
 PowerShell does the same with `try { … } finally { … }`, and runs a hook as a script block. While tasks run, the worker
-looks for their files once a second; nothing is read from your terminals. Between the steps of a command, the line also
+looks for their files once a second; nothing is read from your terminals for that. Between the steps of a command, the line also
 writes how many are done to `<id>.step`, and there too when the before or the after command starts, with the
 task's exit code.
 
@@ -334,9 +366,15 @@ task's exit code.
 - Runs go on being followed when Orca restarts. Those that ended meanwhile are marked without a notification.
 - A finished run stays listed until you close its terminal; ⟳ runs it again.
 
+**Reaching agents.** Orca starts a small script for each of its agents, an MCP server, which passes what the agent asks on
+to the plugin's worker. The worker listens on `127.0.0.1` only, on a port and with a token that are new at each start. While
+the setting is off, agents get no tools, and calls are refused. The output of a run is read from its terminal only to answer
+the agent that asked, and never saved or logged.
+
 **Files it keeps.** In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under
 `orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `tasks/` what Gradle or
-Maven answered, one file per build, deleted after 90 days. When Gradle failed, only that it did is kept, not what it printed.
+Maven answered, one file per build, deleted after 90 days, and `agent/` the script for agents, with the port and the token.
+ When Gradle failed, only that it did is kept, not what it printed.
 You can delete the folder at any time: Gradle's tasks are then listed anew.
 
 ## 🔐 Permissions
@@ -346,7 +384,8 @@ You can delete the folder at any time: Gradle's tasks are then listed anew.
 | `workspace:read` | Find the worktrees and their folders; list terminals to know which runs are still alive |
 | `workspace:write` | Go to a task's terminal |
 | `terminal:send` | Open a terminal that runs the task, and close it on stop or restart; type Ctrl+C in it first when its after command runs every time |
-| `notifications:show` | Tell you when a task, or a command before or after it, finished |
+| `terminal:read` | Give an agent the end of the output of a run it asked about. Never used while **Agents: Let agents run tasks** is off |
+| `notifications:show` | Tell you when a task, or a command before or after it, finished, and when an agent restarted a run of yours |
 | `storage:own` | Keep runs, run counts, pins, your commands, what runs before and after tasks, and the builds not to load automatically |
 | `settings:own` | Read the settings above |
 
@@ -357,12 +396,12 @@ starts your shell to read your environment variables, as Orca hands few of them 
 Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
 saved or logged. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times**
 on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends
-nothing over the network; Gradle and Maven may download what your build needs, as they do on the command line.
+nothing over the network: with **Agents: Let agents run tasks** on, it answers agents on this computer; Gradle and Maven may download what your build needs, as they do on the command line.
 
 ## 🗺️ Limitations
 
 - **Remote (SSH) workspaces** are not supported yet: the worker can only read files on the machine running Orca.
-- Only tasks started from the panel appear in the Running tab.
+- Only tasks started from the panel, or by an agent through the plugin, appear in the Running tab.
 - **Maven profiles** that a JDK, an operating system or a file turns on count as off: the goals that only they bring have
   no rows. You can still type them in a command.
 
@@ -381,7 +420,7 @@ orca plugin validate . --json
 Orca reloads the plugin on every save; code edits do not need a new approval.
 
 ```text
-orca-plugin.json          manifest: panel, status bar item, settings, capabilities
+orca-plugin.json          manifest: panel, status bar item, settings, agents' MCP server, capabilities
 src/
   worker.ts               Node worker: answers the panel, starts tasks, notifies
   protocol.ts             typed requests and events between panel and worker
@@ -398,6 +437,8 @@ src/
     favorites.ts          pins and run counts, kept once per project
     commands.ts           the saved commands, kept once per project
     hooks.ts              the commands before and after tasks, kept once per project
+    agent-server.ts       how agents reach the plugin: a local server, and the script Orca starts for each
+    agent-tools.ts        the tools agents get: list, run, restart, stop and status
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
@@ -417,6 +458,9 @@ src/
     build-times.ts        how long they took, by day and worktree
     run-status.ts         how a run ended, where it is, notification text
     hooks.ts              the line typed into the terminal: commands before and after the task, saving the exit code
+    runnables.ts          what an agent can run by its name, and the closest names
+    run-report.ts         what an agent is told about a run, with the end of its output
+    mcp.ts                the messages agents speak
     status-item.ts        what the status bar shows
     sections.ts           the Frequent and Running tabs: a section per worktree
     worktrees.ts          keys shared by the worktrees of a project

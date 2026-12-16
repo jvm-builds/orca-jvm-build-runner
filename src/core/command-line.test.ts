@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { isTask, joinSteps, lineError, progressOf, savedId, savedScript, shortLine, stepsOf } from './command-line'
+import { isTask, joinSteps, lineError, progressOf, savedId, savedScript, shellSign, shortLine, stepsOf } from './command-line'
 import type { Tool } from './types'
 
 test('splits a line into steps of words; quotes keep a word together', () => {
@@ -44,4 +44,13 @@ test('short names for rows, and the step a run is at', () => {
 test('a saved command is known by its id, which no task name looks like', () => {
   assert.equal(savedId(savedScript('mb1x2y3z4')), 'mb1x2y3z4')
   for (const script of ['build', '@org/pkg:dev', '@x', ':m:@abcdefgh']) assert.equal(savedId(script), null)
+})
+
+test('signs that a shell acts on inside a quoted word', () => {
+  for (const shell of ['posix', 'powershell'] as const) {
+    assert.equal(shellSign(':app:clean && :app:test --tests "Price*" -Pnote="two words"', shell), null)
+    assert.equal(shellSign('build "-Pa=\x03"', shell), '\x03')
+  }
+  assert.equal(shellSign('build&whoami', 'posix'), null)
+  for (const line of ['build "-Pa=1&whoami"', 'build -Pa=%PATH%', 'build -Pa=\u2019;whoami;\u2019']) assert.ok(shellSign(line, 'powershell'), line)
 })

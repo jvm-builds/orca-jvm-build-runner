@@ -393,3 +393,11 @@ test('a run in its before or after command says so; a failed after command shows
   const ended = { ...run, hook: 'after' as const, finishedAt: 2001, exitCode: 0, afterCode: 3 }
   assert.match(renderBody(state({ runner: { ...runner, runs: [ended] } })), /c-row_meta">✓ 2s · after ✗ exit 3</)
 })
+
+test('a run that an agent started is marked in every tab', () => {
+  const byAgent: RunnerState = { ...runner, runs: runner.runs.map((run) => ({ ...run, agent: true })) }
+  for (const tab of ['all', 'frequent', 'running'] as const) {
+    assert.match(renderBody(state({ tab, runner: byAgent })), /aria-label="Started by an agent"/, tab)
+    assert.ok(!renderBody(state({ tab })).includes('Started by an agent'), tab)
+  }
+})

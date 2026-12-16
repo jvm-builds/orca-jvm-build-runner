@@ -29,6 +29,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     compareContent: settings.compareContent === true,
     alsoMake: settings.mavenAlsoMake !== false,
     depth: clampInt(settings.scanDepth, 0, 4, 2),
+    agents: settings.agentsRunTasks === true,
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)
   } as const
 }
