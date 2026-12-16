@@ -49,9 +49,10 @@ Ask before changing one of these.
 - **Only a Gradle listing runs unasked.** `gradlew` and `mvnw` run the repo's own code. With "Gradle: List tasks
   automatically" on, the default, a build's tasks are listed once the person sees it open, with no question first. Tasks
   and Maven never start without a click, or an agent's call while "Agents: Let agents run tasks" is on, the
-  default: Orca is made for agents, and few people look for a setting. The README says plainly what runs and how to turn it off.
-- **Agents run tasks, saved commands and scripts, no other shell commands**, and change nothing the person saved. Only an exact name
-  starts something. They may restart a run of the person, who is told, but only stop those an agent started.
+  default: Orca is made for agents, and few people look for a setting. The README says plainly what runs and how to turn
+  it off.
+- **Agents run tasks, saved commands and scripts, no other shell commands**, and change nothing the person saved.
+  Only an exact name starts something. They may restart a run of the person, who is told, but only stop those an agent started.
 - After a failed listing, nothing is retried until the person asks or the build files change.
 - Build files are not watched: they are compared at each scan.
 - A task starts on the first click, and nothing depends on a task's name.
@@ -75,4 +76,15 @@ Ask before changing one of these.
 ## Commits and releases
 
 - Conventional Commits, lowercase after the type: `fix: find Java on Windows when listing all tasks (0.2.1)`.
-- A release raises `version` in `orca-plugin.json`, names it in the commit and tags it `vX.Y.Z`.
+- A release raises `version` in `orca-plugin.json`, names it in the commit and tags that commit `vX.Y.Z`.
+- Tags are annotated, and GitHub shows their message on the release page. It is always
+  `JVM Build Runner X.Y.Z: <what changed, in a few words>`, such as
+  `JVM Build Runner 0.6.0: commands before and after a task`. Never the version alone.
+- The person tags and pushes. Give them the whole block, ready to paste, with the version, the message and the commit filled
+  in, and create no tag yourself: they check the message there, as a pushed tag never moves.
+
+  ```sh
+  git switch main
+  git tag -a vX.Y.Z -m "JVM Build Runner X.Y.Z: <what changed>" <release commit>
+  git push origin main vX.Y.Z
+  ```
