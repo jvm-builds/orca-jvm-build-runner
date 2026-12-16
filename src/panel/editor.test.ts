@@ -94,3 +94,13 @@ test('run once: started, not saved', async () => {
   assert.deepEqual(asked('command.run'), [{ workspaceId: 'ws-1', buildId: 'gradle:/b', module: null, line: ':orders:seedDB' }])
   assert.deepEqual([editor.get(), done, asked('command.save')], [null, [RUNNER], []])
 })
+
+test('a script: no suggestions, as it can be any command', async () => {
+  const { editor, calls } = setup({ 'command.save': RUNNER })
+  await editor.open({ ...NEW, node: 'shell:/b', buildId: 'shell:/b', tool: 'shell' })
+  await editor.type('db up', 5)
+  editor.setName('Start DB')
+  await editor.save()
+  assert.deepEqual(calls, [['command.save', { buildId: 'shell:/b', module: null, name: 'Start DB', line: 'db up' }]])
+  assert.equal(editor.get(), null)
+})

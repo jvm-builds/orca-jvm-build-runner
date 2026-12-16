@@ -2,14 +2,15 @@
 // store.ts, so it runs in Node tests; editor-box.ts draws it.
 import type { PluginBridgeApi } from 'orca/host'
 import { insertTask } from '../core/complete'
-import type { CommandHelp, RunnerState, Tool } from '../core/types'
+import type { CommandHelp, RunnerState, RunTool } from '../core/types'
 import { messageOf } from './store'
 
 export type EditorTarget = {
   /** The group the editor shows under. */
   node: string
   buildId: string
-  tool: Tool
+  /** 'shell' for a script: any command, so there is nothing to suggest. */
+  tool: RunTool
   /** The module it was opened from, which need not be said in the line; null for the build. */
   module: string | null
   /** The saved command being changed; unset for a new one. */
@@ -56,7 +57,7 @@ export const createEditor = (request: PluginBridgeApi['request'], onChange: (sta
 
   /** `quiet` only wants the notes: right after a suggestion was put in, or before anything is typed. A cursor of -1 is nowhere: every word has its note. */
   const askHelp = async (cursor: number, quiet = false): Promise<void> => {
-    if (!state) return
+    if (!state || state.tool === 'shell') return
     const turn = ++asked
     const { buildId, module, line } = state
     try {

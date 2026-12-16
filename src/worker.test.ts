@@ -906,3 +906,55 @@ test('■ on a task whose after command runs always: Ctrl+C, then the terminal c
 })
 
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))
+
+test('a script: saved, pinned, run from the worktree, changed, restarted and deleted', async () => {
+  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'posix' })
+  const worker = await scanned(host)
+  const SCRIPTS = { buildId: `shell:${ROOT}`, module: null }
+  const { sections } = await worker.request('command.save', { ...SCRIPTS, name: 'Start DB', line: ' db up && db seed ' })
+  const row = sections[0].rows[0]
+  assert.deepEqual([row.title, row.place, row.command, row.pinned, row.tool], ['Start DB', 'db up && db seed', 'db up && db seed', true, 'shell'])
+  await assert.rejects(worker.request('command.save', { ...SCRIPTS, name: 'start db', line: 'x' }), /already a command named/)
+  await assert.rejects(worker.request('command.save', { ...SCRIPTS, name: 'x', line: ' ' }), /Write the command/)
+  const listed = (await worker.request('scripts.scan', {})).projects.filter((project) => project.tool === 'shell')
+  assert.deepEqual(listed.map((node) => node.scripts.map((script) => script.saved?.name)), [['Start DB']])
+
+  const { key, title: _title, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = row
+  const { runs } = await worker.request('script.run', input)
+  assert.deepEqual(plainCommands(host), [`( cd ${ROOT} && eval 'db up && db seed' )`])
+  assert.equal(runs[0].title, 'Start DB')
+  endRun(host, 3)
+  await worker.request('runner.state')
+  await sleep(20)
+  // Its "&&" is the shell's: there is no step to name.
+  assert.match((host.callsOf('notifications.show') as { body: string }[])[0].body, /^Failed \(exit code 3\) after/)
+  assert.deepEqual(notices(host), ['❌ Start DB'])
+
+  const id = listed[0].scripts[0].saved!.id
+  await worker.request('command.save', { ...SCRIPTS, id, name: 'Start DB', line: 'db start' })
+  const again = await worker.request('script.restart', { key })
+  assert.equal(plainCommands(host)[1], `( cd ${ROOT} && eval 'db start' )`)
+  assert.deepEqual(again.sections[0].rows.map((one) => [one.title, one.count]), [['Start DB', 2]])
+  await worker.request('script.stop', { key })
+  assert.deepEqual((await worker.request('command.remove', { id })).sections[0].rows, [])
+  assert.deepEqual([host.data().storage.commands, host.data().storage.pins], [[], []])
+})
+
+test('scripts are shared by the worktrees of a project, and run in the one they are started in', async () => {
+  const host = twoWorktrees({}, { shellSyntax: 'posix' })
+  const worker = await scanned(host)
+  const { projects } = await worker.request('scripts.scan', {})
+  const { buildId } = projects.find((project) => project.tool === 'shell')!.target
+  const { sections } = await worker.request('command.save', { buildId, module: null, name: 'Start DB', line: 'db up' })
+  assert.deepEqual((host.data().storage.commands as { build: string }[]).map((one) => one.build), ['shell:{git:shop}'])
+  assert.deepEqual(sections.map((section) => section.rows.map((one) => [one.title, one.target.buildId])), sections.map((section) => [['Start DB', `shell:${section.path}`]]))
+  const { key: _key, title: _title, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = sections[1].rows[0]
+  await worker.request('script.run', input)
+  assert.deepEqual(plainCommands(host), [`( cd ${sections[1].path} && eval 'db up' )`])
+})
+
+test('a folder without a build has no scripts', async () => {
+  ensureDir(`${CACHE}/no-build`)
+  const worker = await scanned(workspaceHost('local', {}, `${CACHE}/no-build`))
+  assert.deepEqual((await worker.request('scripts.scan', {})).projects, [])
+})

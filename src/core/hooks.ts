@@ -1,5 +1,6 @@
 // Commands the person attaches to a task or a saved command: one runs before it, one after it, in the task's terminal
-// and from the worktree's folder. They only ever come from what the person typed in the panel. Pure logic.
+// and from the worktree's folder. They only ever come from what the person typed in the panel, and so do scripts
+// (core/scripts.ts), which run in the same way. Pure logic.
 import { powershellQuote, shellQuote } from './build-command'
 import type { ShellSyntax } from './types'
 
@@ -89,8 +90,18 @@ export type Around = {
   shell: ShellSyntax
 }
 
+/** A script as it is saved. Throws on what cannot be typed into a terminal. */
+export const cleanScript = (text: string): string => {
+  const line = cleanOne(text, 'script')
+  if (!line) throw new Error('Write the command to run.')
+  return line
+}
+
 /** The exit code a run the person interrupted (Ctrl+C) has, as shells report it. */
 export const STOPPED_EXIT_CODE = 130
+
+/** In a subshell, so that its "cd" or "exit" stay there; through eval, so that a typo fails that command alone. */
+const ownPosix = (line: string, root: string): string => `( cd ${shellQuote(root)} && eval ${shellQuote(line)} )`
 
 /**
  * POSIX: a subshell whose EXIT trap saves the exit code, and runs the after command first. Without the INT trap, Ctrl+C
@@ -98,9 +109,8 @@ export const STOPPED_EXIT_CODE = 130
  * During the after command, Ctrl+C only stops that command: the exit file is still written.
  */
 const posixLine = (command: string, { exitFile, stepFile, root, hooks }: Around): string => {
-  const [exit, steps, home] = [shellQuote(exitFile), shellQuote(stepFile), `cd ${shellQuote(root)}`]
-  // In a subshell, so that its "cd" or "exit" stay there; through eval, so that a typo fails that command alone.
-  const own = (hook: string): string => `( ${home} && eval ${shellQuote(hook)} )`
+  const [exit, steps] = [shellQuote(exitFile), shellQuote(stepFile)]
+  const own = (hook: string): string => ownPosix(hook, root)
   const body = hooks?.before ? `echo before >| ${steps} && ${own(hooks.before)} && echo 0 >| ${steps} && ${command}` : command
   let onExit = `echo $? >| ${exit}`
   if (hooks?.after) {
@@ -119,12 +129,18 @@ const ownPowershell = (hook: string): string =>
   `$global:LASTEXITCODE = 0; $hookOk = $false; . ([scriptblock]::Create(${powershellQuote(hook)} + [Environment]::NewLine + '$hookOk = $?')); ` +
   '$hook = if ($hookOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }'
 
+const goPowershell = (root: string): string => `Set-Location -LiteralPath ${powershellQuote(root)} -ErrorAction Stop`
+
+/** The command of a script: what the person typed, from the worktree's folder. It ends with that command's exit code. */
+export const scriptCommand = (line: string, root: string, shell: ShellSyntax): string =>
+  shell === 'powershell' ? `${goPowershell(root)}; ${ownPowershell(line)}; $global:LASTEXITCODE = $hook` : ownPosix(line, root)
+
 /**
  * PowerShell: `finally` also runs on Ctrl+C, and the code stays 130 unless the command got to its end. The after
  * command runs there, and its own failure is caught, so that the exit file is always written.
  */
 const powershellLine = (command: string, { exitFile, stepFile, root, hooks }: Around): string => {
-  const [steps, home] = [powershellQuote(stepFile), `Set-Location -LiteralPath ${powershellQuote(root)} -ErrorAction Stop`]
+  const [steps, home] = [powershellQuote(stepFile), goPowershell(root)]
   const body = hooks?.before
     ? `[IO.File]::WriteAllText(${steps}, 'before'); ${home}; ${ownPowershell(hooks.before)}; ` +
       `if ($hook -ne 0) { $code = $hook } else { [IO.File]::WriteAllText(${steps}, '0'); ${command}; $code = $LASTEXITCODE }`

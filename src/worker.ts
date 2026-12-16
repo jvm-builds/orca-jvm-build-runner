@@ -7,9 +7,10 @@ import { buildCommand, listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
 import { trimForPanel } from './core/filter'
-import { stopsGently, terminalLine } from './core/hooks'
+import { cleanScript, scriptCommand, stopsGently, terminalLine } from './core/hooks'
 import { isFinished, nameOf, noticesOf } from './core/run-status'
 import { scriptKey } from './core/runner-state'
+import { scriptsRoot } from './core/scripts'
 import { buildSections, ownerOf } from './core/sections'
 import { statusItem } from './core/status-item'
 import { isDirectory, isWindows, quietIn } from './core/tool-run'
@@ -200,6 +201,8 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
    * With a `stepFile`, a command of several steps saves there how many are done.
    */
   const commandFor = ({ target, script, line }: Job, settings: Settings, stepFile?: string): string => {
+    const root = scriptsRoot(target.buildId)
+    if (root !== null) return scriptCommand(line ?? '', root, settings.shell)
     const build = scanner.build(target.buildId)
     const steps = line ? stepsOf(line) : [taskWords(build, target.module, script, settings.alsoMake)]
     return buildCommand(build.dir, programFor(build, settings), steps, settings.shell, settings[build.tool].args, stepFile)
@@ -207,7 +210,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 
   /** The folder hooks run in: the worktree's. */
   const rootOf = async (job: Job): Promise<string> =>
-    ownerOf(job, await workspaces.all())?.path ?? scanner.rootOf(job.target.buildId) ?? scanner.build(job.target.buildId).dir
+    scriptsRoot(job.target.buildId) ?? ownerOf(job, await workspaces.all())?.path ?? scanner.rootOf(job.target.buildId) ?? scanner.build(job.target.buildId).dir
 
   /**
    * Opens a terminal running the task with its hooks of now, follows the run and counts it. Orca only goes there when it
@@ -237,7 +240,9 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
    * was. Throws when the build is gone, which must be known before an earlier run is ended.
    */
   const upToDate = async (job: Job): Promise<Job> => {
-    scanner.build(job.target.buildId)
+    const root = scriptsRoot(job.target.buildId)
+    if (root === null) scanner.build(job.target.buildId)
+    else if (!isDirectory(root)) throw new Error(`The folder ${root} is gone.`)
     const id = savedId(job.script)
     const saved = id && (await commands.list()).find((one) => one.id === id)
     if (saved) return { ...job, title: saved.name, line: saved.line }
@@ -491,6 +496,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 
   /** A typed line as it is saved and run. */
   const readyLine = async ({ buildId, module, line }: LineInput): Promise<string> => {
+    if (scriptsRoot(buildId) !== null) return cleanScript(line)
     const [{ alsoMake }, worktrees] = await Promise.all([readSettings(orca), workspaces.all()])
     return help.ready(scanner.build(buildId), module, line, worktrees, alsoMake)
   }

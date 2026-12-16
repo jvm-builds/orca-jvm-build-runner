@@ -13,13 +13,15 @@ const tight = (text: string): string => text.replace(/\s/g, '')
 
 /** How many rows the typed line goes on for, after the last one that names the run's files. */
 const restOfTyped = (rows: readonly string[], command: string): number => {
+  const ran = tight(command)
   let rest = ''
   for (let i = 0; i < rows.length; i++) {
     rest += tight(rows[i])
     // POSIX ends with the command itself, PowerShell with what saves its exit code (core/hooks.ts).
-    if (rest.endsWith(')') && rest.length > 1 && tight(command).endsWith(rest.slice(0, -1))) return i + 1
+    const own = rest.slice(0, -1)
+    if (rest.endsWith(')') && (ran.endsWith(own) || own.endsWith(ran))) return i + 1
     if (rest.endsWith('}}') && rest.includes('$code')) return i + 1
-    if (rest.length > tight(command).length + 100) break
+    if (rest.length > ran.length + 100) break
   }
   return 0
 }

@@ -2,17 +2,17 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.7.0",
-  "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands of your own, and see how every run ended.",
+  "version": "0.8.0",
+  "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands and scripts of your own, let your agents run them from their chat, and see how every run ended.",
   "cover": {
     "path": "resources/cover.png",
-    "alt": "JVM Build Runner for Orca, for Gradle, Maven and Java projects: the sidebar panel with the builds, modules and tasks of a project"
+    "alt": "JVM Build Runner for Orca, for Gradle, Maven and Java projects: an agent asked to stop the server and deploy, and the sidebar panel with its runs next to yours"
   },
   "screenshots": [
     {
       "path": "resources/screenshot.png",
       "alt": "The All, Frequent and Running tabs side by side",
-      "caption": "Every build with its modules and tasks, the frequent ones by worktree, and what runs, with restart and stop.",
+      "caption": "Your scripts and builds, the frequent tasks by worktree, and what you and your agents run. A robot marks theirs.",
       "theme": "dark"
     }
   ],
@@ -64,9 +64,9 @@
       {
         "key": "agentsRunTasks",
         "title": "Agents: Let agents run tasks",
-        "description": "Agents that Orca starts can list and run the tasks and saved commands of their worktree, and read the end of a run's output. They then start tasks without a click.",
+        "description": "Agents that Orca starts can list and run the tasks, saved commands and scripts of their worktree, and read the end of a run's output. They then start tasks without a click. Off: they get no tools.",
         "type": "boolean",
-        "default": false
+        "default": true
       },
       {
         "key": "gradleDistribution",

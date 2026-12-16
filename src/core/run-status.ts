@@ -53,8 +53,8 @@ export const whereOf = (run: RunEntry): string | null => {
 }
 
 /** Where a failed run ended, when it had several steps: " at step 1 of 2, :orders:seedDB". */
-export const failedStep = ({ line, step = 0 }: RunEntry): string => {
-  const steps = line ? stepsOf(line) : []
+export const failedStep = ({ line, step = 0, tool }: RunEntry): string => {
+  const steps = line && tool !== 'shell' ? stepsOf(line) : []
   return steps.length > 1 ? ` at step ${step + 1} of ${steps.length}, ${steps[step]?.join(' ')}` : ''
 }
 

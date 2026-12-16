@@ -2,7 +2,7 @@
 // is a run of its own, started once the one before succeeded. In a single Gradle run the order is not certain:
 // with org.gradle.parallel, Gradle may finish the last task typed before it starts the first.
 import { TOOLS } from './tools'
-import type { ShellSyntax, Tool } from './types'
+import type { RunTool, ShellSyntax, Tool } from './types'
 
 /** Whether a word of a step names a task: not an option, nor an option's value. */
 export const isTask = (step: readonly string[], i: number, tool: Tool): boolean => !step[i].startsWith('-') && !(i > 0 && TOOLS[tool].optionsWithValue.has(step[i - 1]))
@@ -88,11 +88,11 @@ const shortTask = (task: string, tool: Tool): string => (tool === 'gradle' ? tas
 const stepNames = (line: string, tool: Tool): string[] =>
   stepsOf(line).map((step) => step.filter((_, i) => isTask(step, i, tool)).map((task) => shortTask(task, tool)).join(' ') || step.join(' '))
 
-/** "seedDB → deployToStaging" */
-export const shortLine = (line: string, tool: Tool): string => stepNames(line, tool).join(' → ')
+/** "seedDB → deployToStaging". A script is shown as it was typed: its "&&" is the shell's. */
+export const shortLine = (line: string, tool: RunTool): string => (tool === 'shell' ? line : stepNames(line, tool).join(' → '))
 
 /** Where a command with several steps is, or where it ended: "1/2 seedDB". Null for a single step. */
-export const progressOf = ({ line, step = 0, tool }: { line?: string; step?: number; tool: Tool }): string | null => {
-  const names = line ? stepNames(line, tool) : []
+export const progressOf = ({ line, step = 0, tool }: { line?: string; step?: number; tool: RunTool }): string | null => {
+  const names = line && tool !== 'shell' ? stepNames(line, tool) : []
   return names.length > 1 ? `${step + 1}/${names.length} ${names[step] ?? ''}`.trim() : null
 }

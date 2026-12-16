@@ -6,6 +6,7 @@ import { isDone, LINES_READ, outputOf, reportOf } from '../core/run-report'
 import { buildLabel, closestTo, namedExactly, plain, runnablesOf, runnableText, type Runnable } from '../core/runnables'
 import { isFinished, nameOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
+import { SCRIPTS_NAME, scriptsId } from '../core/scripts'
 import { ownerOf } from '../core/sections'
 import type { RunEntry, RunInput } from '../core/types'
 import type { Worktree } from '../core/worktrees'
@@ -25,17 +26,17 @@ const MAX_CLOSEST = 8
 const VERSION = '1'
 
 const INSTRUCTIONS =
-  'Runs, restarts and stops the Gradle and Maven tasks of this project, and the commands the person saved under a name of their own, such as "Deploy shop" or "Reset DB and run". ' +
-  'When the person asks to run, build, test, deploy, start or reset something, look for it here with list_tasks before you type gradlew or mvnw in a shell or search the repository for a script: ' +
+  'Runs, restarts and stops the Gradle and Maven tasks of this project, and the commands and scripts the person saved under a name of their own, such as "Deploy shop" or "Start server". ' +
+  'When the person asks which tasks there are, or to run, build, test, deploy, start, stop or reset something, look for it here with list_tasks before you type gradlew or mvnw in a shell or search the repository for a script: ' +
   'their own commands are only known here, and they see these runs in their Orca panel.'
 
-const BUILD = { type: 'string', description: 'The folder of the build, as list_tasks gives it. Only needed when several builds have the task.' } as const
+const BUILD = { type: 'string', description: `The folder of the build, as list_tasks gives it, or "${SCRIPTS_NAME}" for a script. Only needed when several have the name.` } as const
 
 const TOOLS: readonly Tool[] = [
   {
     name: 'list_tasks',
     description:
-      'Lists what can be run in this project: the commands the person saved under a name, then Gradle and Maven tasks. ' +
+      'Lists what can be run in this project: the commands and scripts the person saved under a name, then Gradle and Maven tasks. ' +
       'Give the words of the person as the query: "deploy shop" finds the saved command "Deploy shop and restart the server". If several fit, ask the person which one.',
     inputSchema: {
       type: 'object',
@@ -45,7 +46,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'run_task',
     description:
-      'Runs a saved command or tasks in a terminal of its own that the person sees, and answers with how it ended and the end of its output. ' +
+      'Runs a saved command, a script or tasks in a terminal of its own that the person sees, and answers with how it ended and the end of its output. ' +
       `After ${WAIT_MS / 1000} seconds it answers "still running": ask task_status then, never run it again. A name that does not exist starts nothing. ` +
       'For several in a row that depend on each other, run the next one once the one before succeeded. Tell the person the full name of what you started.',
     inputSchema: {
@@ -54,7 +55,7 @@ const TOOLS: readonly Tool[] = [
         task: {
           type: 'string',
           description:
-            'The exact name from list_tasks. Or a line of tasks with their options, with && between steps: ":app:clean && :app:test --tests PriceTest". No other shell commands.'
+            'The exact name from list_tasks, alone and without arguments for a saved command or a script. Or a line of tasks with their options, with && between steps: ":app:clean && :app:test --tests PriceTest". No other shell commands.'
         },
         build: BUILD
       },
@@ -91,7 +92,7 @@ const TOOLS: readonly Tool[] = [
   }
 ]
 
-const OFF = 'The person has not allowed this. They can turn on "Agents: Let agents run tasks" in Orca, Settings → Plugins → JVM Build Runner.'
+const OFF = 'The person has turned this off. They can turn on "Agents: Let agents run tasks" in Orca, Settings → Plugins → JVM Build Runner.'
 
 /** What to start: a row of the panel, or a typed line of the build of `input`. */
 export type AgentJob = { input: RunInput; line?: string }
@@ -135,7 +136,7 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
     const found = query ? closestTo(all, query) : all.filter((one) => one.saved || one.project.target.module === '')
     if (found.length === 0) return { text: `Nothing here is called like "${query}".${partlyKnown(place)}` }
     const more = (query ? found.length : all.length) - Math.min(found.length, MAX_LISTED)
-    return { text: `${listText(found.slice(0, MAX_LISTED), place)}${more > 0 ? `\n\n${more} more: use a more precise query.` : ''}${partlyKnown(place)}` }
+    return { text: `${listText(found.slice(0, MAX_LISTED), place)}${more > 0 ? `\n\n${more} more, ${all.length} in all: give a query to find the others, such as a module's name.` : ''}${partlyKnown(place)}` }
   }
 
   /** The run as it is once its task ended, or at `until`. Undefined when it is no longer listed: its terminal was closed. */
@@ -162,7 +163,7 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
     const now = await settle(run, until)
     if (!now) return { text: `${before}"${nameOf(run)}" was stopped: its terminal was closed.` }
     const next = isDone(now) ? '' : ' Use task_status to wait for it.'
-    return { text: `${before}${reportOf(now, Date.now())}${next}\nCommand: ${now.command}${await outputText(now)}` }
+    return { text: `${before}${reportOf(now, Date.now())}${next}\nCommand: ${now.tool === 'shell' ? now.line : now.command}${await outputText(now)}` }
   }
 
   const start = async (job: AgentJob): Promise<ToolAnswer> => {
@@ -180,11 +181,12 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
     if (!asked) return refuse('Say which task to run.')
     if (builds.length === 0) return refuse(`There is no Gradle or Maven build in ${worktree.path}.`)
     const labelOf = (build: (typeof builds)[number]): string => buildLabel(build, builds)
-    const chosen = label ? builds.filter((build) => labelOf(build) === label) : builds
-    if (chosen.length === 0) return refuse(`There is no build in "${label}". The builds are in: ${builds.map(labelOf).join(', ')}`)
-    const all = place.all.filter((one) => chosen.some((build) => build.id === one.project.target.buildId))
+    const scripts = label.toLowerCase() === SCRIPTS_NAME.toLowerCase()
+    const chosen = scripts ? [] : label ? builds.filter((build) => labelOf(build) === label) : builds
+    if (chosen.length === 0 && !scripts) return refuse(`There is no build in "${label}". The builds are in: ${builds.map(labelOf).join(', ')}`)
+    const all = place.all.filter((one) => (one.project.tool === 'shell' ? scripts || !label : chosen.some((build) => build.id === one.project.target.buildId)))
 
-    const several = (labels: readonly string[]): ToolAnswer => refuse(`Nothing was started: several builds have "${asked}". Give the build too, one of: ${[...new Set(labels)].join(', ')}`)
+    const several = (labels: readonly string[]): ToolAnswer => refuse(`Nothing was started: several have "${asked}". Give the build too, one of: ${[...new Set(labels)].join(', ')}`)
     const named = namedExactly(all, asked)
     if (named.length === 1) return start({ input: inputOf(place, named[0]) })
     if (named.length > 1) return several(named.map((one) => one.build))
@@ -203,7 +205,7 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
     if (fits.length > 1) return several(fits.map(labelOf))
     if (fits.length === 0) {
       const closest = closestTo(all, asked).slice(0, MAX_CLOSEST)
-      return refuse(`Nothing was started: "${asked}" is not the name of a task or saved command here.${closest.length > 0 ? ` The closest are:\n${listText(closest, place)}` : ''}${partlyKnown(place)}`)
+      return refuse(`Nothing was started: "${asked}" is not the name of a task, saved command or script here.${closest.length > 0 ? ` The closest are:\n${listText(closest, place)}` : ''}${partlyKnown(place)}`)
     }
     const [{ id, name, tool }] = fits
     const line = help.ready(scanner.build(id), null, asked, worktrees, settings.alsoMake)
@@ -218,9 +220,9 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
   }
 
   /** Those of one name, as list_tasks or an answer gave it, or of the line that was run. */
-  const called = (own: readonly RunEntry[], { all, builds }: Place, asked: string, label: string): RunEntry[] => {
+  const called = (own: readonly RunEntry[], { all, builds, worktree }: Place, asked: string, label: string): RunEntry[] => {
     const keys = new Set(namedExactly(all, asked).map((one) => scriptKey(one.project.path, one.script)))
-    const labels = new Map(builds.map((build) => [build.id, buildLabel(build, builds)]))
+    const labels = new Map([[scriptsId(worktree.path), SCRIPTS_NAME], ...builds.map((build) => [build.id, buildLabel(build, builds)] as const)])
     return own.filter(
       (one) =>
         (!label || labels.get(one.target.buildId) === label) &&

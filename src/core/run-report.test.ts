@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import { scriptCommand, terminalLine } from './hooks'
 import { isDone, outputOf, reportOf } from './run-report'
 import type { RunEntry } from './types'
 
@@ -51,4 +52,13 @@ test('keeps the end of the output, without the line the plugin typed', () => {
   assert.equal(outputOf(['a', 'b'], RUN), 'a\nb')
   assert.equal(outputOf(Array.from({ length: 200 }, (_, i) => `line ${i}`), RUN).split('\n').length, 60)
   assert.ok(outputOf(['x'.repeat(20_000)], RUN).length < 7000)
+})
+
+test('the output of a script starts after the line that was typed', () => {
+  const command = scriptCommand('db up && db seed', '/ws/shop', 'posix')
+  const typed = terminalLine(command, { exitFile: '/cache/runs/abcdefgh1', stepFile: '/cache/runs/abcdefgh1.step', root: '/ws/shop', shell: 'posix' })
+  for (const width of [40, 57, 80, 300]) {
+    const rows = typed.match(new RegExp(`.{1,${width}}`, 'g')) ?? []
+    assert.equal(outputOf([...rows, 'seeded 3 rows'], { id: 'abcdefgh1', command }), 'seeded 3 rows', String(width))
+  }
 })

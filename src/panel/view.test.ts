@@ -401,3 +401,19 @@ test('a run that an agent started is marked in every tab', () => {
     assert.ok(!renderBody(state({ tab })).includes('Started by an agent'), tab)
   }
 })
+
+test('scripts stand above the builds, without before / after commands', () => {
+  const id = 'shell:/repo'
+  const saved = { id: 'abcdefgh1', name: 'Start <DB>', line: 'db up && db seed' }
+  const node = { name: 'My scripts', path: id, relPath: '.', tool: 'shell' as const, target: { buildId: id, module: '' }, scripts: [] }
+  const withNode = (scripts: ScanResult['projects'][0]['scripts'], patch: Partial<PanelState> = {}) => renderBody(state({ scan: { ...SCAN, projects: [...SCAN.projects, { ...node, scripts }] }, ...patch }))
+  assert.match(withNode([]), /My scripts.*New script.*class="c-group_name">repo/s)
+  const html = withNode([{ name: '@abcdefgh1', command: saved.line, saved }])
+  assert.match(html, /Run Start &lt;DB&gt; \(My scripts\)/)
+  assert.match(html, /c-row_desc">db up &amp;&amp; db seed</)
+  assert.ok(!html.includes('Before / after Start'))
+  // A search only shows those it matches.
+  assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'lint' }).includes('My scripts'))
+  assert.ok(withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'seed' }).includes('My scripts'))
+  assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { collapsed: [id] }).includes('db seed'))
+})

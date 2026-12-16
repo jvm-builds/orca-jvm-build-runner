@@ -1,5 +1,5 @@
 // SVG icons. Those in colour come from duknd's Workspace Script Runner.
-import type { Tool } from '../core/types'
+import type { RunTool } from '../core/types'
 
 export const ICONS = {
   play: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <path fill="#4EC9B0" d="M4 2v12l10-6L4 2z"/> </svg>',
@@ -35,7 +35,8 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS
 
-export const TOOL_ICONS: Record<Tool, string> = {
+export const TOOL_ICONS: Record<RunTool, string> = {
+  shell: ICONS.terminal,
   /** A plain "m", drawn for this plugin: Maven's own logo is not for others to use. */
   maven: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V7M4 11a4 4 0 0 1 8 0v7M12 11a4 4 0 0 1 8 0v7"/></svg>',
   /** Gradle's own logo, from its documentation, in the theme's text colour. */

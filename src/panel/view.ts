@@ -5,7 +5,7 @@ import { filterProjects } from '../core/filter'
 import { hooksText, type Hooks } from '../core/hooks'
 import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
-import type { BuildInfo, RunEntry, ScriptInfo, ScriptProject, Tool } from '../core/types'
+import type { BuildInfo, RunEntry, ScriptInfo, RunTool, ScriptProject, Tool } from '../core/types'
 import { agentMark, askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
@@ -13,7 +13,7 @@ import { timesView } from './times-view'
 import { groupId, isBuildOpen, isGroupOpen, isTasksOpen, tasksNodeId, unloadedBuilds, type PanelState, type ViewTab } from './store'
 
 /** The grey text of a row: the steps of a saved command, else which modules have the task. Its group heads it. */
-const describe = (script: ScriptInfo, tool: Tool): string => (script.saved ? shortLine(script.saved.line, tool) : placeText(script))
+const describe = (script: ScriptInfo, tool: RunTool): string => (script.saved ? shortLine(script.saved.line, tool) : placeText(script))
 
 /** The whole command a click runs: the task, with what runs before and after it. */
 const tooltip = (project: ScriptProject, script: ScriptInfo, progress: string | null, hooks: Hooks | undefined): string => {
@@ -46,7 +46,8 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
     ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(saved.id)}"`) +
       askButton('trash', 'command-remove', `Delete ${name}`, `data-id="${esc(saved.id)}"`, deleting, 'Delete?')
     : ''
-  const around = !run || finished ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
+  // A script can chain commands itself.
+  const around = (!run || finished) && project.tool !== 'shell' ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
   const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
   const icon = !run ? ICONS.play : outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause
@@ -261,6 +262,25 @@ const buildSection = (state: PanelState, build: BuildInfo, nodes: ScriptProject[
     </section>`
 }
 
+/** The scripts of the worktree, above its builds: without any, only what adds one. */
+const scriptsSection = (state: PanelState, node: ScriptProject, marks: Marks, searching: boolean): string => {
+  const open = searching || isBuildOpen(state, { id: node.path, moduleCount: 0 })
+  const data = `data-project="${esc(node.path)}"`
+  return `
+    <section class="c-group c-build${open ? ' is-open' : ''}">
+      <div class="c-group_head" role="button" tabindex="0" data-action="toggle" ${data} aria-expanded="${open}" title="Commands of your own, run from the worktree's folder">
+        <span class="c-group_chev">${ICONS.chevron}</span>
+        <span class="c-group_icon">${TOOL_ICONS.shell}</span>
+        <span class="c-group_name">${esc(node.name)}</span>
+        <span class="c-group_desc"></span>
+        <button class="c-new_btn" data-action="editor-new" ${data} title="Save a command of your own, such as one that starts a server"><span class="c-new_icon">${ICONS.plus}</span>New script</button>
+        <span class="c-group_count">${node.scripts.length}</span>
+      </div>
+      ${editorSlot(state, node)}
+      <div class="c-group_body">${open ? rows(node, marks) : ''}</div>
+    </section>`
+}
+
 const isWide = (project: ScriptProject): boolean => project.target.module === ''
 
 const allView = (state: PanelState, marks: Marks): string => {
@@ -276,6 +296,8 @@ const allView = (state: PanelState, marks: Marks): string => {
     const head = nodes.find(isWide) ?? (all && { ...all, scripts: [] })
     return head ? buildSection(state, build, [head, ...nodes.filter((node) => !isWide(node))], marks, searching) : ''
   })
+  const scripts = found.find((project) => project.tool === 'shell')
+  if (scripts) html.unshift(scriptsSection(state, scripts, marks, searching))
   if (truncated) html.push('<div class="c-build_status">Too many matches: some module tasks are not shown. Refine the search or open a module.</div>')
   if (searching) html.unshift(searchNote(builds))
   if (html.slice(searching ? 1 : 0).some(Boolean)) return html.join('')

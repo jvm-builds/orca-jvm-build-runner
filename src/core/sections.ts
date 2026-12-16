@@ -2,13 +2,13 @@
 import { savedId, shortLine } from './command-line'
 import { isFinished } from './run-status'
 import { byUse, splitKey } from './runner-state'
-import type { BuildTarget, RunEntry, SectionRow, Tool, UsageEntry, WorktreeSection } from './types'
+import type { BuildTarget, RunEntry, RunTool, SectionRow, UsageEntry, WorktreeSection } from './types'
 import { expandKey, worktreeOf, type Worktree } from './worktrees'
 
-/** A build or module of a worktree, where tasks run. */
+/** A build or module of a worktree, where tasks run, or its scripts. */
 export type SectionNode = {
   name: string
-  tool: Tool
+  tool: RunTool
   target: BuildTarget
   /** Where its tasks live, for the grey text of their rows. */
   place: string

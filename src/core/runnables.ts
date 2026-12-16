@@ -1,6 +1,7 @@
 // What an agent can run by its name, and which of them it means. Only an exact name starts something: an agent that
 // wrote anything else gets the closest names, and picks or asks. Pure logic.
 import { joinSteps, stepsOf } from './command-line'
+import { SCRIPTS_NAME } from './scripts'
 import type { BuildInfo, ScriptProject } from './types'
 
 export type Runnable = {
@@ -10,7 +11,7 @@ export type Runnable = {
   /** The command line it stands for. */
   command: string
   description: string
-  /** Which build it is of: see buildLabel. */
+  /** Which build it is of: see buildLabel. SCRIPTS_NAME for a script. */
   build: string
   /** Its row in the panel. */
   project: ScriptProject
@@ -37,7 +38,7 @@ export const runnablesOf = (projects: readonly ScriptProject[], builds: readonly
       saved: saved !== undefined,
       command,
       description,
-      build: labels.get(project.target.buildId) ?? '.',
+      build: project.tool === 'shell' ? SCRIPTS_NAME : (labels.get(project.target.buildId) ?? '.'),
       project,
       script: name
     }))
@@ -79,5 +80,5 @@ export const closestTo = (all: readonly Runnable[], query: string): Runnable[] =
 }
 
 /** One line of a list. With a single build in the worktree, its label says nothing. */
-export const runnableText = ({ name, saved, command, description, build }: Runnable, builds: number): string =>
-  `- ${name}${saved ? ` (saved command: ${command})` : ''}${description ? ` - ${description}` : ''}${builds > 1 ? ` [build: ${build}]` : ''}`
+export const runnableText = ({ name, saved, command, description, build, project }: Runnable, builds: number): string =>
+  `- ${name}${saved ? ` (${project.tool === 'shell' ? 'script' : 'saved command'}: ${command})` : ''}${description ? ` - ${description}` : ''}${builds > 1 ? ` [build: ${build}]` : ''}`

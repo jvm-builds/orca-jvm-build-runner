@@ -42,8 +42,8 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   const once = Boolean(run?.line && !savedId(row.script))
   const pin = once ? '' : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
   const hooks = allHooks.get(row.key)
-  // A command typed to run once has nothing to keep them for.
-  const around = once || running ? '' : hooksButton(hooks, where, data, hooks ? '' : 'is-quiet')
+  // A command typed to run once has nothing to keep them for. A script can chain commands itself: only the room is kept, so that the buttons line up.
+  const around = once || running ? '' : row.tool === 'shell' ? '<span class="c-row_btn"></span>' : hooksButton(hooks, where, data, hooks ? '' : 'is-quiet')
   const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = running ? ' is-running' : outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''
   return `

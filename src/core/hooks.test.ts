@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { cleanHooks, hooksText, parseExit, parseProgress, terminalLine, type Around } from './hooks'
+import { cleanHooks, cleanScript, hooksText, parseExit, parseProgress, scriptCommand, terminalLine, type Around } from './hooks'
 
 const plain = (shell: Around['shell'], exitFile = '/cache/runs/a1'): Around => ({ exitFile, stepFile: `${exitFile}.step`, root: '/ws', shell })
 
@@ -84,4 +84,13 @@ test('says what runs around a task', () => {
   assert.deepEqual(hooksText({ before: 'up', after: 'down', always: true }), ['Before: up', 'After, also when it fails or is stopped: down'])
   assert.deepEqual(hooksText({ before: '', after: 'down', always: false }), ['After: down'])
   assert.deepEqual(hooksText(undefined), [])
+})
+
+test('a script runs from the worktree, and ends with its own exit code', () => {
+  assert.equal(scriptCommand("echo 'up' && db up", '/ws/my shop', 'posix'), String.raw`( cd '/ws/my shop' && eval 'echo '\''up'\'' && db up' )`)
+  const line = terminalLine(scriptCommand('db up', 'C:/ws', 'powershell'), plain('powershell'))
+  assert.match(line, /Set-Location -LiteralPath 'C:\/ws' -ErrorAction Stop; .*Create\('db up' \+ .*; \$global:LASTEXITCODE = \$hook; \$code = \$LASTEXITCODE/)
+  assert.equal(cleanScript('  db up '), 'db up')
+  assert.throws(() => cleanScript(' '), /Write the command/)
+  assert.throws(() => cleanScript('a\nb'), /one line/)
 })

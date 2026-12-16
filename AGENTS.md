@@ -24,6 +24,8 @@ All three checks must pass before a change is done.
 - **Automatic loading**: a listing without a click, of a Gradle build the panel shows open. It is **due** when the build
   has no list, or its build files changed.
 - **Saved command**: a command line of the person's own. Each side of `&&` is a **step**, a run of the tool of its own.
+- **Script**: any command of the person's shell, saved under a name. It belongs to the worktree, not to a build: its tool is
+  `shell`.
 - **Run**: one task or command started from the panel or by an agent, in its own terminal.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
   worktrees share them.
@@ -46,9 +48,9 @@ Ask before changing one of these.
 
 - **Only a Gradle listing runs unasked.** `gradlew` and `mvnw` run the repo's own code. With "Gradle: List tasks
   automatically" on, the default, a build's tasks are listed once the person sees it open, with no question first. Tasks
-  and Maven never start without a click, or an agent's call with "Agents: Let agents run tasks" on, which is off by
-  default. The README says plainly what runs and how to turn it off.
-- **Agents run tasks and saved commands, no other shell commands**, and change nothing the person saved. Only an exact name
+  and Maven never start without a click, or an agent's call while "Agents: Let agents run tasks" is on, the
+  default: Orca is made for agents, and few people look for a setting. The README says plainly what runs and how to turn it off.
+- **Agents run tasks, saved commands and scripts, no other shell commands**, and change nothing the person saved. Only an exact name
   starts something. They may restart a run of the person, who is told, but only stop those an agent started.
 - After a failed listing, nothing is retried until the person asks or the build files change.
 - Build files are not watched: they are compared at each scan.
@@ -57,7 +59,7 @@ Ask before changing one of these.
   their own, and so does the after command that follows Ctrl+C.
 - A task started in another worktree does not move Orca there.
 - A module's Maven phase runs with `-pl … -am`, a goal with `-pl` alone.
-- No `package.json` scripts: duknd's Workspace Script Runner has them.
+- No `package.json` scripts: duknd's Workspace Script Runner has them. The person's own scripts only come from what they typed, never from a file.
 
 ## Traps
 

@@ -5,10 +5,13 @@ import type { HookEntry, Hooks } from './hooks'
 /** The build tool that runs a project's tasks. */
 export type Tool = 'gradle' | 'maven'
 
+/** What a run goes through: a build tool, or only the terminal's shell, for a script of the person's own (core/scripts.ts). */
+export type RunTool = Tool | 'shell'
+
 /** How the terminal command is written: POSIX shells (bash, zsh, Git Bash) or PowerShell. */
 export type ShellSyntax = 'posix' | 'powershell'
 
-/** A command the person named: tasks and options, in steps separated by "&&" (core/command-line.ts). */
+/** A command the person named: tasks and options, in steps separated by "&&" (core/command-line.ts), or a script, any command of their shell. */
 export type SavedCommand = { id: string; name: string; line: string }
 
 export type ScriptInfo = {
@@ -29,20 +32,20 @@ export type ScriptInfo = {
 
 /** Where a row runs. */
 export type BuildTarget = {
-  /** Id of the build: "gradle:<its folder>" or "maven:<its folder>". */
+  /** Id of the build: "gradle:<its folder>" or "maven:<its folder>". For scripts, "shell:<the worktree's folder>". */
   buildId: string
   /** '' for build-wide rows (run in every module that has the task), else the module: 'libs:core' with Gradle, 'libs/core' with Maven. */
   module: string
 }
 
-/** One node of a build, the whole build or a module, and its tasks. */
+/** One node of a build, the whole build or a module, and its tasks; or the scripts of the worktree. */
 export type ScriptProject = {
   name: string
   /** A unique id: "<build>" or "<build>|:<module>". */
   path: string
   /** Path relative to the workspace root; '.' for the root itself. */
   relPath: string
-  tool: Tool
+  tool: RunTool
   scripts: ScriptInfo[]
   target: BuildTarget
   /** Modules: how many tasks the module has; `scripts` may carry only some (see core/filter.ts). */
@@ -84,7 +87,7 @@ export type WorkspaceInfo = { id: string; name: string; path: string }
 
 export type ScanResult = {
   workspace: WorkspaceInfo | null
-  /** Every node of every build: the build-wide one first, then its modules. */
+  /** Every node of every build: the build-wide one first, then its modules. Last, when there is a build, the scripts. */
   projects: ScriptProject[]
   builds: BuildInfo[]
   /** Why there is nothing to show (no workspace, remote host...), or null. */
@@ -101,7 +104,7 @@ export type RunEntry = ScriptRef & {
   id: string
   terminalId: string
   workspaceId: string
-  tool: Tool
+  tool: RunTool
   target: BuildTarget
   /** An agent started it, and may stop it. One the person started stays theirs when an agent restarts it while it runs. */
   agent?: true
@@ -158,7 +161,7 @@ export type RunInput = {
   workspaceId: string
   projectPath: string
   projectName: string
-  tool: Tool
+  tool: RunTool
   script: string
   target: BuildTarget
 }

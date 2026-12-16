@@ -12,9 +12,9 @@ export type Worktree = {
   projectName: string | null
 }
 
-/** A key or node id without its "gradle:" or "maven:" scheme: what is left starts with a folder or a project. */
+/** A key or node id without its "gradle:", "maven:" or "shell:" scheme: what is left starts with a folder or a project. */
 const split = (key: string): [scheme: string, rest: string] => {
-  const scheme = /^(gradle|maven):/.exec(key)?.[0] ?? ''
+  const scheme = /^(gradle|maven|shell):/.exec(key)?.[0] ?? ''
   return [scheme, key.slice(scheme.length)]
 }
 

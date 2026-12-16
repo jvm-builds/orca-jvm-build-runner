@@ -7,6 +7,7 @@ import { savedId, shortLine } from '../core/command-line'
 import { findGradleBuilds } from '../core/gradle'
 import { findMavenBuilds } from '../core/maven'
 import { scanFs } from '../core/node-fs'
+import { SCRIPTS_NAME, scriptsId, scriptsNode, scriptsTarget } from '../core/scripts'
 import type { SectionNode, SectionNodes } from '../core/sections'
 import { isDirectory, isSame, type FileStamp } from '../core/tool-run'
 import type { BuildInfo, SavedCommand, ScanResult, ScriptProject } from '../core/types'
@@ -16,7 +17,7 @@ import { readSettings, type Settings } from './settings'
 import type { TaskList, TaskLists } from './task-lists'
 import type { Workspaces } from './workspace'
 
-/** The saved commands of a build, by its id. */
+/** The saved commands of a build, or the scripts of a worktree, by its id. */
 export type CommandsOf = (buildId: string) => readonly SavedCommand[]
 
 /** How long what was found in a worktree answers for it; the focused one is looked at again on each scan. */
@@ -96,7 +97,8 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
     }
   }
 
-  const listTasks = async (defs: readonly BuildDef[], settings: Settings): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
+  const listTasks = async (root: string, settings: Settings): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
+    const { builds: defs } = look(root, settings)
     const [commandsOf, isManual] = await Promise.all([savedCommands(), manualBuilds()])
     const projects: ScriptProject[] = []
     const infos: BuildInfo[] = []
@@ -107,6 +109,8 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
       const listing = listingOf(build.id)
       infos.push(buildInfo(build, { ...stateOf(build, list, settings, isManual), ...(listing ? { tasks: listing, due: false } : {}) }))
     }
+    // Next to the builds: without one, the panel has nothing to show here.
+    if (defs.length > 0) projects.push(scriptsNode(root, commandsOf(scriptsId(root))))
     return { projects, builds: infos }
   }
 
@@ -116,7 +120,7 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
   const scan = async (): Promise<ScanResult> => {
     const [settings, { workspace, notice }] = await Promise.all([readSettings(orca), workspaces.place(true)])
     if (!workspace || notice) return { workspace, projects: [], builds: [], notice }
-    return { workspace, ...(await listTasks(look(workspace.path, settings).builds, settings)), notice: null }
+    return { workspace, ...(await listTasks(workspace.path, settings)), notice: null }
   }
 
   return {
@@ -144,7 +148,7 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
       return (last = await next)
     },
     /** The builds of any worktree with every task, as their files are now. What the panel shows stays as it is. */
-    tasksIn: (root: string, settings: Settings): Promise<Pick<ScanResult, 'projects' | 'builds'>> => listTasks(look(root, settings).builds, settings),
+    tasksIn: (root: string, settings: Settings): Promise<Pick<ScanResult, 'projects' | 'builds'>> => listTasks(root, settings),
     /** Resolves once no scan is on its way: what it finds need not be looked for again. */
     settled: (): Promise<unknown> => scanning,
     /** The last scan when it was of this workspace: searching it or opening a module needs no new one. */
@@ -173,6 +177,15 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
           const place = target.module ? (isShared(name) ? build.name : '') : defs.length > 1 ? build.name : ''
           nodes.set(path, { name, tool, target, place, scriptOf: (script) => scriptOf(target.module, script) })
         }
+      }
+      if (defs.length > 0) {
+        nodes.set(scriptsId(root), {
+          name: SCRIPTS_NAME, tool: 'shell', target: scriptsTarget(root), place: '',
+          scriptOf: (script) => {
+            const saved = commandsOf(scriptsId(root)).find((one) => one.id === savedId(script))
+            return saved ? { command: saved.line, title: saved.name, place: saved.line } : null
+          }
+        })
       }
       return nodes
     },

@@ -1,6 +1,7 @@
 // Draws the command editor. Its element is kept and moved back in after each paint of the list: drawing the
 // inputs again would lose the cursor while a run elsewhere repaints the panel.
-import type { Tool } from '../core/types'
+import { scriptsRoot } from '../core/scripts'
+import type { RunTool } from '../core/types'
 import type { Editor, EditorState } from './editor'
 import { esc, listAllButton } from './html'
 
@@ -26,9 +27,15 @@ const listHtml = ({ help, active }: EditorState): string =>
       </div>`)
     .join('') + (help && help.more > 0 ? `<div class="c-editor_more">${help.more} more: keep typing</div>` : '')
 
-const EXAMPLES: Record<Tool, string> = { gradle: 'e.g. :app:clean && :app:build -x test', maven: 'e.g. clean install -DskipTests && -pl app spring-boot:run' }
+const NAMES: Record<'task' | 'script', string> = { task: 'e.g. Reset DB and deploy', script: 'e.g. Start the DB' }
+const EXAMPLES: Record<RunTool, string> = { shell: 'e.g. docker compose up -d db', gradle: 'e.g. :app:clean && :app:build -x test', maven: 'e.g. clean install -DskipTests && -pl app spring-boot:run' }
 
 const notesHtml = ({ help, error, module, line, buildId, tool }: EditorState): string => {
+  const alert = error ? `<div class="c-editor_note is-danger" role="alert">${esc(error)}</div>` : ''
+  if (tool === 'shell') {
+    const from = `Runs in a terminal of its own, as you would type it there, from <span class="c-editor_path">${esc(scriptsRoot(buildId) ?? '')}</span>`
+    return `${alert}<div class="c-editor_note">${from}</div><div class="c-editor_note">It is kept for every worktree of the project, and runs from the folder of each.</div>`
+  }
   const hints: string[] = []
   if (module) hints.push(tool === 'gradle' ? `Names without a path are tasks of :${esc(module)}.` : `Steps without -pl run in ${esc(module)}.`)
   if (!line.trim()) hints.push('&amp;&amp; starts the next step once the one before succeeded.')
@@ -37,7 +44,7 @@ const notesHtml = ({ help, error, module, line, buildId, tool }: EditorState): s
     hints.push(`${tool === 'gradle' ? 'Only the usual tasks are suggested until Gradle lists them all.' : 'Goals of plugins that were never downloaded are not suggested.'} ${listAllButton(tool, buildId)}`)
   }
   return [
-    ...(error ? [`<div class="c-editor_note is-danger" role="alert">${esc(error)}</div>`] : []),
+    alert,
     ...(help?.notes ?? []).map((note) => `<div class="c-editor_note is-warning">${esc(note)}</div>`),
     ...hints.map((hint) => `<div class="c-editor_note">${hint}</div>`)
   ].join('')
@@ -52,6 +59,7 @@ export const createEditorBox = (editor: Editor) => {
   const line = part<HTMLTextAreaElement>('[name="line"]')
   const list = part<HTMLElement>('.c-editor_list')
   const notes = part<HTMLElement>('.c-editor_notes')
+  const once = part<HTMLElement>('[data-action="editor-run"]')
 
   name.addEventListener('input', () => editor.setName(name.value))
   line.addEventListener('input', () => void editor.type(line.value, line.selectionStart))
@@ -83,6 +91,9 @@ export const createEditorBox = (editor: Editor) => {
     update: (state: EditorState | null): void => {
       if (!state) return
       line.placeholder = EXAMPLES[state.tool]
+      name.placeholder = NAMES[state.tool === 'shell' ? 'script' : 'task']
+      // To run something once, there is the terminal.
+      once.hidden = state.tool === 'shell'
       if (name.value !== state.name) name.value = state.name
       if (line.value !== state.line) {
         line.value = state.line

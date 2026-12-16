@@ -18,6 +18,7 @@ process.env.USERPROFILE = process.env.HOME = `${CACHE}/home`
 const file = (name: string): string => decodeURIComponent(new URL(name, import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')
 /** Three builds: shop with its modules app and lib, tools with cli, and stray. */
 const ROOT = file('./fixtures/gradle')
+const MAVEN = file('./fixtures/maven')
 const SHOP = `gradle:${ROOT}/shop`
 const ENDPOINT = `${CACHE}/agent/endpoint.json`
 
@@ -33,7 +34,8 @@ const workspaceHost = (settings: Record<string, JsonValue> = { agentsRunTasks: t
       'workspace.list': {
         workspaces: [
           { id: 'ws-1', kind: 'worktree', name: 'demo', path: ROOT, branch: 'main', hostId: 'local' },
-          { id: 'ws-2', kind: 'worktree', name: 'other', path: CACHE, branch: 'main', hostId: 'local' }
+          { id: 'ws-2', kind: 'worktree', name: 'other', path: CACHE, branch: 'main', hostId: 'local' },
+          { id: 'ws-3', kind: 'worktree', name: 'store', path: MAVEN, branch: 'main', hostId: 'local' }
         ],
         truncated: false
       },
@@ -75,8 +77,14 @@ const call = async (name: string, args: Record<string, string> = {}, cwd?: strin
   return { text: result?.content?.[0].text ?? '', failed: result?.isError ?? false }
 }
 
-test('off, as it is by default: no tools, and nothing starts', async () => {
-  const host = workspaceHost({})
+test('on by default', async () => {
+  await mount(workspaceHost({}))
+  assert.equal((await ask('tools/list')).result?.tools?.length, 5)
+  assert.match((await call('list_tasks')).text, /\d+ more, \d+ in all/)
+})
+
+test('turned off: no tools, and nothing starts', async () => {
+  const host = workspaceHost({ agentsRunTasks: false })
   await mount(host)
   assert.deepEqual((await ask('tools/list')).result?.tools, [])
   assert.equal((await ask('initialize')).result?.instructions, undefined)
@@ -216,7 +224,7 @@ test('anything that is not a name starts nothing, and gets the closest names', a
 test('several builds have the task: the agent has to say which', async () => {
   const host = workspaceHost()
   await mount(host)
-  assert.match((await call('run_task', { task: 'build' })).text, /several builds have "build".*one of: shop, stray, tools/)
+  assert.match((await call('run_task', { task: 'build' })).text, /several have "build".*one of: shop, stray, tools/)
   assert.deepEqual(commands(host), [])
   await call('run_task', { task: 'build', build: 'tools' })
   assert.equal(commands(host).length, 1)
@@ -280,4 +288,41 @@ test('a run of the person that ended: the agent that starts it again may stop it
   await call('restart_task', { task: ':app:build' })
   assert.ok(!notices(host).some((title) => title.startsWith('🔄')))
   assert.equal((await call('stop_task', { task: ':app:build' })).failed, false)
+})
+
+test('a script runs by its name alone, and a build may have a command of the same name', async () => {
+  const host = workspaceHost({ agentsRunTasks: true }, {
+    commands: [
+      { id: 'abcdefgh1', build: `shell:${ROOT}`, name: 'Kill server', line: 'server-kill.bat' },
+      { id: 'abcdefgh2', build: `shell:${ROOT}`, name: 'Reset', line: 'db reset' },
+      { id: 'abcdefgh3', build: SHOP, name: 'Reset', line: ':app:build' }
+    ]
+  })
+  await mount(host)
+  assert.match((await call('list_tasks', { query: 'kill the server' })).text, /^- Kill server \(script: server-kill\.bat\)/)
+  for (const task of ['Kill server now', 'server-kill.bat', 'Kill server && whoami']) assert.equal((await call('run_task', { task })).failed, true, task)
+  assert.match((await call('run_task', { task: 'reset' })).text, /several have "reset".*one of: shop, My scripts/)
+  assert.deepEqual(commands(host), [])
+
+  const { text } = await call('run_task', { task: 'kill server' })
+  assert.match(text, /^"Kill server" is still running/)
+  assert.match(text, /\nCommand: server-kill\.bat\n/)
+  assert.match(commands(host)[0], /cd \S+ && eval server-kill\.bat \) \)$/)
+  assert.equal((await call('stop_task', { task: 'kill server' })).failed, false)
+  await call('run_task', { task: 'reset', build: 'My scripts' })
+  assert.match(commands(host)[1], /eval 'db reset'/)
+})
+
+test('Maven: modules, goals, options and steps, and the build to choose when several have the task', async () => {
+  const host = workspaceHost()
+  await mount(host)
+  const maven = (task: string, build = '') => call('run_task', { task, ...(build ? { build } : {}) }, MAVEN)
+  assert.match((await call('list_tasks', { query: 'test app' }, MAVEN)).text, /^- -pl app -am test - Compiles, then runs the unit tests\. \[build: shop\]/)
+  assert.match((await maven('test')).text, /several have "test".*both \(gradle\), both \(maven\), shop/)
+  assert.equal((await maven('tets', 'shop')).failed, true)
+  assert.deepEqual(commands(host), [])
+  for (const task of ['-pl app -am test', './mvnw verify', '-pl app flyway:migrate', 'mvn clean install -DskipTests && -pl app spring-boot:run']) await maven(task, 'shop')
+  assert.deepEqual(commands(host).map((command) => command.match(/\.\/mvnw .*(?= \)$)/)?.[0].replace(/echo 1 >\| \S+ && /, '')), [
+    './mvnw -pl app -am test', './mvnw verify', './mvnw -pl app flyway:migrate', './mvnw clean install -DskipTests && ./mvnw -pl app spring-boot:run'
+  ])
 })
