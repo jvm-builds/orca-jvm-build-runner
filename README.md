@@ -26,6 +26,8 @@
 - 📜 **Your own scripts**, next to the builds: give any command a name, such as one that starts or stops a local server
 - 🪝 **Before and after**: a command of yours before a task (`docker compose up -d db`) and after it (`docker compose down`),
   on success or every time
+- 🐞 **Debugger**: connect to a running Java app, stop it at a line and look at its variables, without leaving Orca: see
+  [Debugging](#debugging)
 - ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
 - 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
@@ -261,6 +263,42 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
 > it, gets the end of their output, with any secret they print. Turn **Agents: Let agents run tasks** off if you do not
 > want that.
 
+### Debugging
+
+The **Debug** tab connects to a Java app that runs on this computer, stops it at a line and shows what its variables hold.
+
+1. Start the app with a debug port:
+
+   | App | How |
+   | --- | --- |
+   | Gradle `bootRun`, `run`, `test` | add `--debug-jvm`: port 5005. It waits until you connect |
+   | Tomcat | `catalina jpda start`: port 8000 |
+   | Any other | `java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=localhost:5005 …` |
+
+2. In the Debug tab, **New connection**: a name and the port. Then **Connect**.
+3. Type a breakpoint, such as `OrderService:42`: the names of your classes are completed.
+4. When a thread gets there, the file opens at the line, and the tab shows the code, the variables and the stack.
+
+From there: resume, step over, into or out, open a variable to see what it holds, or click a line of the stack. **Turn off
+and resume** turns off the breakpoint and lets go every thread it paused, for when it stops too often.
+
+- A breakpoint pauses the **thread** that gets there, and the rest of the app goes on. Click **thread** to pause the
+  **whole app** instead.
+- A full dot is a breakpoint that can stop. A ring is one that cannot yet: the app has not loaded its class, or no code runs
+  on that line. Click the dot to turn it off or on.
+- Connections are shared by the worktrees of a project. Breakpoints belong to one worktree, as a line is another one on
+  another branch. The debugger stays with the worktree it was connected from.
+- **Connect from the worktree the app was started or deployed from.** Otherwise its lines are those of other code. The tab says so
+  when the file does not have the variables of the running class; a smaller difference goes unnoticed.
+- When you look at another worktree, a stop only sends a notification: Orca does not move you. Another one comes when a
+  thread is still paused after a minute. Nothing resumes by itself.
+- When you disconnect, or Orca closes, the app drops the breakpoints and goes on.
+- It only reads: it never changes a value or runs code of yours. Agents have no access to it.
+
+What it cannot do: evaluate an expression, stop on a condition or an exception, change a value or reload code. Orca's
+editor has no place for a plugin's breakpoints, hence the list. An app takes one debugger at a time: disconnect here to use
+your IDE's. Only Java files are found, not Kotlin ones.
+
 ### Frequent and Running: one section per worktree
 
 The worktree you are in comes first, then the others of the same project. Worktrees of other projects show only
@@ -398,6 +436,11 @@ to the plugin's worker. The worker listens on `127.0.0.1` only, on a port and wi
 the setting is off, agents get no tools, and calls are refused. The output of a run is read from its terminal only to answer
 the agent that asked, and never saved or logged.
 
+**Debugging.** The worker speaks the JVM's own debug protocol (JDWP) with the app, on `127.0.0.1` only. Git lists the Java
+files of the worktree. To find the class of `OrderService.java`, its package is read from the file, and the file of a line of the
+stack is found by its package and name. What the variables hold stays in memory while the thread is paused, and is never saved
+or logged.
+
 **Files it keeps.** In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under
 `orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `tasks/` what Gradle or
 Maven answered, one file per build, deleted after 90 days, and `agent/` the script for agents, with the port and the token.
@@ -411,8 +454,8 @@ When Gradle failed, only that it did is kept, not what it printed. You can delet
 | `workspace:write` | Go to a task's terminal |
 | `terminal:send` | Open a terminal that runs the task, and close it on stop or restart; type Ctrl+C in it first when its after command runs every time |
 | `terminal:read` | Give an agent the end of the output of a run it asked about. Never used while **Agents: Let agents run tasks** is off |
-| `notifications:show` | Tell you when a task, or a command before or after it, finished, and when an agent restarted a run of yours |
-| `storage:own` | Keep runs, run counts, pins, your commands and scripts, what runs before and after tasks, and the builds not to load automatically |
+| `notifications:show` | Tell you when a task, or a command before or after it, finished, when an agent restarted a run of yours, and when the debugger paused your app |
+| `storage:own` | Keep runs, run counts, pins, your commands and scripts, what runs before and after tasks, the builds not to load automatically, and the connections and breakpoints of the debugger |
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
@@ -420,7 +463,8 @@ local repository. It runs Gradle itself to list the tasks of the builds you open
 turn **Gradle: List tasks automatically** off. It runs Maven itself only when you click **List all goals**. It then
 starts your shell to read your environment variables, as Orca hands few of them to plugins, and passes them on to
 Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
-saved or logged. It runs Orca's own command line when you click its status bar item. With **Gradle: Track build times**
+saved or logged. It runs Orca's own command line when you click its status bar item, and to open a file at a line while you
+debug. It runs Git to list your Java files once you use the Debug tab. With **Gradle: Track build times**
 on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends
 nothing over the network: with **Agents: Let agents run tasks** on, it answers
 agents on this computer, and what they then do with a run's output is up to them. Gradle and Maven may download what your
@@ -470,7 +514,11 @@ src/
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
-    orca-cli.ts           opens the plugin's panel
+    orca-cli.ts           opens the plugin's panel, and files at a line
+    debugger.ts           the Debug tab's connections and breakpoints, and what is paused
+    debug-session.ts      a debugger attached to one app: breakpoints, steps, variables
+    jdwp-connection.ts    the connection to the debug port of a JVM
+    java-files.ts         the Java files of a worktree
     cell.ts               one stored value, held in memory and saved in order
     cache-dir.ts, settings.ts
   core/                   logic shared by worker and panel
@@ -496,12 +544,17 @@ src/
     runner-state.ts       run counts and pins
     filter.ts             search, and what one answer to the panel carries
     xml.ts                a small XML reader, for poms
+    jdwp.ts               the messages of the JVM's debug protocol
+    debug.ts              what the Debug tab shows, and its texts
+    java-files.ts         from a typed class to a file, and from the stack back to it
     folders.ts, node-fs.ts, tool-run.ts, types.ts
   panel/
     index.html, panel.css markup and styles (Orca theme variables)
     view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups
     sections-view.ts      the Frequent and Running tabs
     times-view.ts         the line with the build times
+    debug-view.ts         the Debug tab
+    debug-box.ts          draws its two forms: a breakpoint, a connection
     store.ts              panel state and actions (no DOM)
     editor.ts             the command editor's state and actions (no DOM)
     editor-box.ts         draws the command editor and reads its keys

@@ -1,8 +1,10 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
 import { formatDuration } from '../core/run-status'
+import type { StepKind } from '../core/debug'
 import type { RunnerState } from '../core/types'
 import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
+import { createBreakpointBox, createConnectionBox } from './debug-box'
 import { createHooksBox } from './hooks-box'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
@@ -57,9 +59,11 @@ const paint = (state: PanelState): void => {
     button.title = tools.titles[i]
     button.setAttribute('aria-label', tools.titles[i])
   })
-  searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
+  searchBox.hidden = state.tab === 'running' || state.tab === 'debug' || !state.scan || state.scan.notice !== null
   const { focused, selection } = editorBox.focus()
   const hooksFocus = hooksBox.focus()
+  breakpointBox.save()
+  connectionBox.save()
   const shown = JSON.stringify([state.tab, state.query, state.scan?.workspace?.id])
   const anchor = shown === painted ? topRow() : null
   painted = shown
@@ -67,6 +71,8 @@ const paint = (state: PanelState): void => {
   if (anchor) putBack(anchor)
   editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
   hooksBox.restore(list.querySelector('[data-hooks]'), hooksFocus.focused, hooksFocus.selection)
+  breakpointBox.restore(list.querySelector('[data-breakpoint]'))
+  connectionBox.restore(list.querySelector('[data-connection]'))
   keepTime()
 }
 
@@ -100,6 +106,8 @@ const editor = createEditor(
 )
 const editorBox = createEditorBox(editor)
 const hooksBox = createHooksBox({ save: (key, hooks) => store.saveHooks(key, hooks), close: () => store.showHooks(null) })
+const breakpointBox = createBreakpointBox({ offer: (text) => store.debug.offer(text), add: (text) => store.debug.addBreakpoint(text) })
+const connectionBox = createConnectionBox({ save: (connection) => store.debug.saveConnection(connection), close: () => store.debug.showConnection(null) })
 
 /**
  * Whether the person can see the panel. Orca keeps it running behind another sidebar tab. It says so through the page's
@@ -147,6 +155,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
     store.setTab(el.dataset.tab as ViewTab)
     readTimes()
     loadOpen()
+    if (store.get().tab === 'debug') void store.loadDebug()
   },
   times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
@@ -183,6 +192,38 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   'tasks-automatic': (el) => store.setAutomatic(el.dataset.build ?? '', el.dataset.on === 'true')
 }
 
+const threadOf = (el: HTMLElement): string => el.dataset.thread ?? ''
+Object.assign(actions, {
+  'debug-connect': (el) => store.debug.connect(el.dataset.id ?? ''),
+  'debug-disconnect': () => store.debug.disconnect(),
+  'debug-connection-new': () => {
+    connectionBox.open()
+    store.debug.showConnection('')
+    connectionBox.start()
+  },
+  'debug-connection-edit': (el) => {
+    const one = store.get().debug?.connections.find(({ id }) => id === el.dataset.id)
+    if (!one) return
+    connectionBox.open(one)
+    store.debug.showConnection(one.id)
+    connectionBox.start()
+  },
+  'debug-connection-save': () => connectionBox.submit(),
+  'debug-connection-close': () => store.debug.showConnection(null),
+  'debug-connection-remove': (el) => store.debug.removeConnection(el.dataset.id ?? ''),
+  'debug-breakpoint-toggle': (el) => store.debug.setBreakpoint(el.dataset.id ?? '', { on: el.dataset.on !== 'true' }),
+  'debug-breakpoint-pause': (el) => store.debug.setBreakpoint(el.dataset.id ?? '', { pause: el.dataset.pause === 'thread' ? 'all' : 'thread' }),
+  'debug-breakpoint-remove': (el) => store.debug.removeBreakpoint(el.dataset.id ?? ''),
+  'debug-breakpoint-open': (el) => store.debug.openBreakpoint(el.dataset.id ?? ''),
+  'debug-frame': (el) => store.debug.select(threadOf(el), Number(el.dataset.frame)),
+  'debug-stack': () => store.debug.toggleFrames(),
+  'debug-resume': (el) => store.debug.resume(threadOf(el)),
+  'debug-resume-all': () => store.debug.resume(null),
+  'debug-step': (el) => store.debug.step(threadOf(el), el.dataset.kind as StepKind),
+  'debug-skip': (el) => store.debug.skip(threadOf(el)),
+  'debug-variable': (el) => store.debug.toggleVariable(el.dataset.path ?? '', { id: el.dataset.object ?? '', tag: el.dataset.tag ?? '' })
+} satisfies typeof actions)
+
 const dispatch = (target: EventTarget | null): void => {
   const el = target instanceof Element ? target.closest<HTMLElement>('[data-action]') : null
   const action = el?.dataset.action
@@ -192,7 +233,7 @@ const dispatch = (target: EventTarget | null): void => {
 document.addEventListener('click', (event) => dispatch(event.target))
 document.addEventListener('keydown', (event) => {
   const el = event.target as HTMLElement
-  if ((event.key === 'Enter' || event.key === ' ') && (el.classList?.contains('c-row') || el.classList?.contains('c-group_head'))) {
+  if ((event.key === 'Enter' || event.key === ' ') && (el.classList?.contains('c-row') || el.classList?.contains('c-group_head') || el.classList?.contains('c-debug_variable'))) {
     if (event.key === ' ') event.preventDefault()
     dispatch(el)
   }
@@ -219,7 +260,10 @@ search.addEventListener('keydown', (event) => {
 let timer: ReturnType<typeof setTimeout> | undefined
 const refreshSoon = (delay = 150): void => {
   clearTimeout(timer)
-  timer = setTimeout(() => void store.refresh().then(readTimes), delay)
+  timer = setTimeout(() => {
+    void store.refresh().then(readTimes)
+    void store.loadDebug()
+  }, delay)
 }
 
 const endedIn = (runner: RunnerState): string => runner.runs.filter((run) => run.finishedAt !== undefined).map((run) => run.id).join()
@@ -228,6 +272,7 @@ orca.plugin.on('runner.changed', (runner) => {
   store.setRunner(runner)
   if (endedIn(runner) !== before) readTimes()
 })
+orca.plugin.on('debug.changed', (debug) => store.setDebug(debug))
 // A click on the status bar item: it reaches a loaded panel as an event, and one it opens through its question.
 const show = (tab: ViewTab): void => {
   search.value = ''

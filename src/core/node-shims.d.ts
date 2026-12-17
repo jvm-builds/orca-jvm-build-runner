@@ -83,3 +83,15 @@ declare module 'node:child_process' {
 }
 
 declare const process: { platform: string; execPath: string; env: Record<string, string | undefined> }
+
+declare module 'node:net' {
+  export type Socket = {
+    write(data: string | Uint8Array): boolean
+    setNoDelay(on: boolean): void
+    destroy(): void
+    on(event: 'connect' | 'close', listener: () => void): void
+    on(event: 'data', listener: (chunk: Uint8Array) => void): void
+    on(event: 'error', listener: (error: Error & { code?: string }) => void): void
+  }
+  export function connect(to: { host: string; port: number }): Socket
+}

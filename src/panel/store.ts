@@ -1,11 +1,13 @@
 // Panel state and actions, free of DOM so it runs in Node tests. main.ts wires it to the page.
 import type { PluginBridgeApi } from 'orca/host'
 import type { BuildTimes } from '../core/build-times'
+import type { DebugState, StepKind } from '../core/debug'
 import type { ViewRequest } from '../core/filter'
 import type { Hooks } from '../core/hooks'
+import type { OpenVariables } from './debug-view'
 import type { BuildInfo, RunnerState, ScanResult, ScriptProject } from '../core/types'
 
-export type ViewTab = 'all' | 'frequent' | 'running'
+export type ViewTab = 'all' | 'frequent' | 'running' | 'debug'
 
 export type PanelState = {
   scan: ScanResult | null
@@ -33,6 +35,14 @@ export type PanelState = {
   /** How long builds took, or null while the setting is off. */
   times: BuildTimes | null
   timesOpen: boolean
+  /** What the Debug tab shows; null until it is asked for. */
+  debug: DebugState | null
+  /** The connection that is being changed, '' for a new one, or null. */
+  connectionAt: string | null
+  /** What the opened variables of the paused thread hold. */
+  opened: OpenVariables
+  /** Whether the stack shows what is not in the project too. */
+  allFrames: boolean
 }
 
 /** A build with more modules than this starts closed. */
@@ -86,7 +96,11 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     asking: null,
     hooksAt: null,
     times: null,
-    timesOpen: false
+    timesOpen: false,
+    debug: null,
+    connectionAt: null,
+    opened: {},
+    allFrames: false
   }
 
   const patch = (next: Partial<PanelState>): void => {
@@ -115,6 +129,33 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
   const mutate = (task: () => Promise<RunnerState>): Promise<void> => {
     if (state.asking) ask(null)
     return guard(async () => ({ runner: await task() }))
+  }
+
+  /** Where the debugger is: what was opened there is closed once it moves. */
+  const spotOf = (debug: DebugState | null): string => {
+    const current = debug?.current
+    const stop = debug?.stops.find(({ thread }) => thread === current?.thread)
+    return current ? JSON.stringify([current.thread, current.frame, stop?.since]) : ''
+  }
+  const setDebug = (debug: DebugState): void => patch({ debug, ...(spotOf(debug) === spotOf(state.debug) ? {} : { opened: {} }) })
+  const debugging = async (task: () => Promise<DebugState>): Promise<void> => {
+    if (state.asking) ask(null)
+    try {
+      const debug = await task()
+      patch({ error: null })
+      setDebug(debug)
+    } catch (cause) {
+      patch({ error: messageOf(cause) })
+    }
+  }
+  /** The same, for a form that shows itself why it failed. */
+  const debugForm = async (task: () => Promise<DebugState>): Promise<string | null> => {
+    try {
+      setDebug(await task())
+      return null
+    } catch (cause) {
+      return messageOf(cause)
+    }
   }
 
   const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
@@ -265,6 +306,53 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
         return null
       } catch (cause) {
         return messageOf(cause)
+      }
+    },
+    setDebug,
+    /** Nobody asked for it: a failure only leaves the tab as it is. */
+    loadDebug: async (): Promise<void> => {
+      const debug = await request('debug.state').catch(() => null)
+      if (debug) setDebug(debug)
+    },
+    debug: {
+      connect: (id: string) => debugging(() => request('debug.connect', { id })),
+      disconnect: () => debugging(() => request('debug.disconnect')),
+      showConnection: (connectionAt: string | null) => patch({ connectionAt }),
+      saveConnection: async (connection: { id?: string; name: string; port: string }): Promise<string | null> => {
+        const problem = await debugForm(() => request('debug.connection.save', connection))
+        if (!problem) patch({ connectionAt: null })
+        return problem
+      },
+      /** On the second click. */
+      removeConnection: async (id: string): Promise<void> => {
+        if (state.asking !== id) return ask(id)
+        if (now() - askedAt < DOUBLE_CLICK_MS) return
+        await debugging(() => request('debug.connection.remove', { id }))
+      },
+      offer: async (text: string): Promise<string[]> => (await request('debug.files', { text })).paths,
+      addBreakpoint: (text: string) => debugForm(() => request('debug.breakpoint.add', { text })),
+      setBreakpoint: (id: string, change: { on?: boolean; pause?: 'thread' | 'all' }) => debugging(() => request('debug.breakpoint.set', { id, ...change })),
+      removeBreakpoint: (id: string) => debugging(() => request('debug.breakpoint.remove', { id })),
+      openBreakpoint: (id: string) => debugging(() => request('debug.breakpoint.open', { id })),
+      select: (thread: string, frame: number) => debugging(() => request('debug.select', { thread, frame })),
+      resume: (thread: string | null) => debugging(() => request('debug.resume', { thread })),
+      step: (thread: string, kind: StepKind) => debugging(() => request('debug.step', { thread, kind })),
+      skip: (thread: string) => debugging(() => request('debug.skip', { thread })),
+      toggleFrames: () => patch({ allFrames: !state.allFrames }),
+      /** Opens or closes a variable: what it holds is only read then. */
+      toggleVariable: async (path: string, object: { id: string; tag: string }): Promise<void> => {
+        if (state.opened[path]) {
+          const { [path]: _closed, ...opened } = state.opened
+          return patch({ opened })
+        }
+        const spot = spotOf(state.debug)
+        patch({ opened: { ...state.opened, [path]: 'loading' } })
+        const answer = await request('debug.children', object).then(({ variables }) => variables, messageOf)
+        // It went on, or the person closed it meanwhile.
+        if (spotOf(state.debug) !== spot || !state.opened[path]) return
+        if (typeof answer !== 'string') return patch({ opened: { ...state.opened, [path]: answer } })
+        const { [path]: _failed, ...opened } = state.opened
+        patch({ opened, error: answer })
       }
     },
     /** Shows the command editor under a node; null hides it. */

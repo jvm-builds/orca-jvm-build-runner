@@ -1,5 +1,6 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { BuildTimes } from './core/build-times'
+import type { DebugState, ObjectRef, SavedBreakpoint, StepKind, Variable } from './core/debug'
 import type { ViewRequest } from './core/filter'
 import type { Hooks } from './core/hooks'
 import type { CommandHelp, RunInput, RunnerState, ScanResult } from './core/types'
@@ -46,12 +47,38 @@ declare module 'orca' {
     /** Saves a command, pinned when it is new, or the changes to the one with this `id`. */
     'command.save': { input: LineInput & { id?: string; name: string }; output: RunnerState }
     'command.remove': { input: { id: string }; output: RunnerState }
+    /** Connections, breakpoints, and what is paused. */
+    'debug.state': { output: DebugState }
+    /** Saves an app to connect to, for every worktree of the project. `port` is as typed. */
+    'debug.connection.save': { input: { id?: string; name: string; port: string }; output: DebugState }
+    'debug.connection.remove': { input: { id: string }; output: DebugState }
+    'debug.connect': { input: { id: string }; output: DebugState }
+    /** The app drops its breakpoints and goes on. */
+    'debug.disconnect': { output: DebugState }
+    /** Files for what is typed so far, from the worktree's folder. */
+    'debug.files': { input: { text: string }; output: { paths: string[] } }
+    /** `text` is as typed: `OrderService:42`. */
+    'debug.breakpoint.add': { input: { text: string }; output: DebugState }
+    'debug.breakpoint.set': { input: { id: string } & Partial<Pick<SavedBreakpoint, 'on' | 'pause'>>; output: DebugState }
+    'debug.breakpoint.remove': { input: { id: string }; output: DebugState }
+    'debug.breakpoint.open': { input: { id: string }; output: DebugState }
+    /** Shows a line of the stack of a paused thread, and its file. */
+    'debug.select': { input: { thread: string; frame: number }; output: DebugState }
+    /** What an object or an array holds. */
+    'debug.children': { input: ObjectRef; output: { variables: Variable[] } }
+    /** `thread` null: all that are paused. */
+    'debug.resume': { input: { thread: string | null }; output: DebugState }
+    'debug.step': { input: { thread: string; kind: StepKind }; output: DebugState }
+    /** Turns off the breakpoints that paused the thread, and lets go all that they paused. */
+    'debug.skip': { input: { thread: string }; output: DebugState }
   }
   interface PluginPanelEvents {
     /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */
     'panel.show': { tab: 'frequent' }
     /** Posted to every open panel after any change to runs, pins or usage. */
     'runner.changed': RunnerState
+    /** Posted when the app stops, loads the class of a breakpoint or ends. */
+    'debug.changed': DebugState
     /** Posted when a build tool answered or failed, and when Gradle is asked after a wait. */
     'tasks.changed': { buildId: string }
   }

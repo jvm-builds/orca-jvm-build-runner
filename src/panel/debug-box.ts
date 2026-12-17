@@ -1,0 +1,173 @@
+// The two forms of the Debug tab: a new breakpoint, and a connection. Like the command editor, their elements are kept and
+// moved back in after each paint of the list, so that a stop does not lose what is being typed.
+import { esc } from './html'
+
+/** Keeps an element, with its focus and cursor, across paints. */
+const keep = (element: HTMLElement) => {
+  let focused: HTMLInputElement | null = null
+  let selection: [number, number] = [0, 0]
+  return {
+    /** Before a paint. */
+    save: (): void => {
+      const active = document.activeElement
+      focused = active instanceof HTMLInputElement && element.contains(active) ? active : null
+      if (focused) selection = [focused.selectionStart ?? 0, focused.selectionEnd ?? 0]
+    },
+    /** After it. */
+    restore: (slot: Element | null): void => {
+      if (!slot) return
+      slot.append(element)
+      focused?.focus({ preventScroll: true })
+      focused?.setSelectionRange(...selection)
+    }
+  }
+}
+
+type BreakpointOptions = {
+  offer: (text: string) => Promise<string[]>
+  /** Adds it; answers with why it could not, or null. */
+  add: (text: string) => Promise<string | null>
+}
+
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.java$/, '')
+
+export const createBreakpointBox = ({ offer, add }: BreakpointOptions) => {
+  const element = document.createElement('div')
+  element.className = 'c-debug_add'
+  element.innerHTML = `
+    <input class="c-editor_input is-code" type="text" maxlength="500" autocomplete="off" spellcheck="false" placeholder="OrderService:42" aria-label="New breakpoint: a class and a line" />
+    <div class="c-debug_offer" role="listbox"></div>
+    <div class="c-editor_note is-danger" role="alert" hidden></div>`
+  const [input, list, error] = element.children as unknown as [HTMLInputElement, HTMLElement, HTMLElement]
+  let paths: string[] = []
+  let active = 0
+  let asked = 0
+
+  const paintList = (): void => {
+    list.innerHTML = paths
+      .map(
+        (path, at) =>
+          `<div class="c-editor_item${at === active ? ' is-active' : ''}" role="option" aria-selected="${at === active}" data-offer="${at}" title="${esc(path)}"><span class="c-editor_path">${esc(nameOf(path))}</span><span class="c-editor_group">${esc(path.slice(0, path.lastIndexOf('/')))}</span></div>`
+      )
+      .join('')
+  }
+  const hide = (): void => {
+    asked++
+    paths = []
+    paintList()
+  }
+  const showError = (text: string | null): void => {
+    error.hidden = !text
+    error.textContent = text
+  }
+
+  /** Several files can have one name: those are written with their folders. */
+  const pick = (at: number): void => {
+    const path = paths[at]
+    if (!path) return
+    const line = /:\d*$/.exec(input.value)?.[0] ?? ':'
+    const alone = paths.filter((one) => nameOf(one) === nameOf(path)).length === 1
+    input.value = (alone ? nameOf(path) : path) + line
+    hide()
+    input.focus()
+  }
+
+  const submit = async (): Promise<void> => {
+    hide()
+    const text = input.value
+    const problem = await add(text)
+    showError(problem)
+    if (!problem && input.value === text) input.value = ''
+  }
+
+  input.addEventListener('input', async () => {
+    showError(null)
+    const mine = ++asked
+    // Once a line is being typed, the class is chosen.
+    const found = /:\d+$/.test(input.value) || !input.value.trim() ? [] : await offer(input.value).catch(() => [])
+    if (mine !== asked) return
+    paths = found
+    active = 0
+    paintList()
+  })
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (paths.length) pick(active)
+      else void submit()
+    } else if (event.key === 'Tab' && paths.length) {
+      event.preventDefault()
+      pick(active)
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && paths.length) {
+      event.preventDefault()
+      active = (active + (event.key === 'ArrowDown' ? 1 : paths.length - 1)) % paths.length
+      paintList()
+    } else if (event.key === 'Escape') {
+      hide()
+      showError(null)
+    }
+  })
+  // Before the field loses its focus.
+  list.addEventListener('mousedown', (event) => {
+    event.preventDefault()
+    const item = (event.target as Element).closest<HTMLElement>('[data-offer]')
+    if (item) pick(Number(item.dataset.offer))
+  })
+  // A paint takes the focus away too, and gives it back at once.
+  input.addEventListener('blur', () => setTimeout(() => document.activeElement !== input && hide()))
+
+  return { element, ...keep(element) }
+}
+
+type ConnectionOptions = {
+  save: (connection: { id?: string; name: string; port: string }) => Promise<string | null>
+  close: () => void
+}
+
+export const createConnectionBox = ({ save, close }: ConnectionOptions) => {
+  const element = document.createElement('div')
+  element.className = 'c-editor'
+  element.innerHTML = `
+    <label class="c-editor_field"><span class="c-editor_label">Name</span>
+      <input class="c-editor_input" name="name" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="e.g. Tomcat" /></label>
+    <label class="c-editor_field"><span class="c-editor_label">Port, on this computer</span>
+      <input class="c-editor_input is-code" name="port" type="text" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" placeholder="5005" /></label>
+    <div class="c-editor_note is-danger" role="alert" hidden></div>
+    <div class="c-editor_actions">
+      <button class="c-btn is-primary" data-action="debug-connection-save" title="Enter">Save</button>
+      <button class="c-btn is-plain" data-action="debug-connection-close">Cancel</button>
+    </div>`
+  const name = element.querySelector('[name="name"]') as HTMLInputElement
+  const port = element.querySelector('[name="port"]') as HTMLInputElement
+  const error = element.querySelector('[role="alert"]') as HTMLElement
+  let id: string | undefined
+
+  const showError = (text: string | null): void => {
+    error.hidden = !text
+    error.textContent = text
+  }
+  const submit = async (): Promise<void> => showError(await save({ ...(id ? { id } : {}), name: name.value, port: port.value }))
+
+  element.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close()
+    else if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement) {
+      event.preventDefault()
+      void submit()
+    }
+  })
+
+  return {
+    element,
+    ...keep(element),
+    /** Fills the form with a connection, or empties it for a new one. */
+    open: (one?: { id: string; name: string; port: number }): void => {
+      id = one?.id
+      name.value = one?.name ?? ''
+      port.value = one ? String(one.port) : ''
+      showError(null)
+    },
+    start: (): void => name.focus(),
+    submit
+  }
+}

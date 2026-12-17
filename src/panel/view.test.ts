@@ -39,7 +39,7 @@ const runner: RunnerState = {
 }
 /** The All tab, with the module :web open and every task group open. */
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, debug: null, connectionAt: null, opened: {}, allFrames: false, ...patch
 })
 
 test('All tab lists every build with run or stop controls', () => {

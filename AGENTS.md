@@ -27,6 +27,8 @@ All three checks must pass before a change is done.
 - **Script**: any command of the person's shell, saved under a name. It belongs to the worktree, not to a build: its tool is
   `shell`.
 - **Run**: one task or command started from the panel or by an agent, in its own terminal.
+- **Connection**: an app that listens for a debugger on this computer, by its port. A **stop** is a thread that a breakpoint or a
+  step paused.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
   worktrees share them.
 
@@ -59,6 +61,8 @@ Ask before changing one of these.
 - Ctrl+C and closed terminals are silent: no notification. The commands before and after a task have notifications of
   their own, and so does the after command that follows Ctrl+C.
 - A task started in another worktree does not move Orca there.
+- **The debugger only reads**, connects only to this computer, and agents have no access to it yet. Nothing resumes by itself,
+  and a stop never moves Orca to another worktree. Disconnecting always lets the app go on.
 - A module's Maven phase runs with `-pl … -am`, a goal with `-pl` alone.
 - No `package.json` scripts: duknd's Workspace Script Runner has them. The person's own scripts only come from what they typed, never from a file.
 
@@ -67,7 +71,8 @@ Ask before changing one of these.
 - **Keep the status bar item in the manifest.** Without one, Orca stops the idle worker, and runs are no longer followed.
 - **Orca gives workers few environment variables**: no `JAVA_HOME`, and sometimes a PATH without Java. That is why
   `src/services/tool-env.ts` asks the person's shell. Do not go back to `process.env`.
-- **Those variables can hold secrets**: never save or log them. The same goes for a run's output, which is only read to answer an agent.
+- **Those variables can hold secrets**: never save or log them. The same goes for a run's output, which is only read to answer an agent,
+  and for what the debugger reads.
 - Orca tells plugins neither when a command ends (hence the exit files) nor how to open their own panel (hence
   `orca plugin open`).
 - Orca reloads a folder loaded with `plugin dev load` on every save. New capabilities need a new approval.

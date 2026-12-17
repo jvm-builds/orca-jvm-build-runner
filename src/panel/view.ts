@@ -7,6 +7,7 @@ import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
 import type { BuildInfo, RunEntry, ScriptInfo, RunTool, ScriptProject, Tool } from '../core/types'
 import { agentMark, askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
+import { debugView } from './debug-view'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
 import { timesView } from './times-view'
@@ -309,10 +310,16 @@ const allView = (state: PanelState, marks: Marks): string => {
 export const renderTabs = (state: PanelState): string => {
   // The badge counts what still runs; finished runs stay listed until their terminal is closed.
   const count = state.runner.runs.filter((run) => run.finishedAt === undefined).length
-  const tabs: [ViewTab, string, IconName][] = [['all', 'All', 'listTree'], ['frequent', 'Frequent', 'star'], ['running', 'Running', 'playCircle']]
+  const tabs: [ViewTab, string, IconName][] = [['all', 'All', 'listTree'], ['frequent', 'Frequent', 'star'], ['running', 'Running', 'playCircle'], ['debug', 'Debug', 'bug']]
   return tabs
     .map(([id, label, icon]) => {
-      const badge = id === 'running' && count > 0 ? `<span class="c-tabs_count">${count}</span>` : ''
+      const paused = state.debug?.stops.length ?? 0
+      const badge =
+        id === 'running' && count > 0
+          ? `<span class="c-tabs_count">${count}</span>`
+          : id === 'debug' && paused > 0
+            ? `<span class="c-tabs_count is-paused" title="Paused">${paused}</span>`
+            : ''
       return `<button class="c-tabs_btn${state.tab === id ? ' is-active' : ''}" role="tab" aria-selected="${state.tab === id}" data-action="tab" data-tab="${id}"><span class="c-tabs_icon">${ICONS[icon]}</span>${label}${badge}</button>`
     })
     .join('')
@@ -332,6 +339,8 @@ export const renderBody = (state: PanelState): string => {
       ? `<div class="c-notice">${esc(state.scan.notice)}</div>`
       : ''
   if (state.loading) return `<div class="c-empty"><div class="c-empty_hint">Looking for builds…</div></div>`
+  // A project without a build can be debugged too.
+  if (state.tab === 'debug' && state.debug?.worktree) return (state.error ? notice : '') + debugView(state)
   // Without a workspace to scan, what runs in the others still shows.
   if (!state.scan || (state.scan.notice && (state.tab === 'all' || state.runner.sections.length === 0))) return notice
   if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, state.hooksAt) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))

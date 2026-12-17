@@ -1,5 +1,5 @@
-// Shows the plugin's own panel. Plugins have no call for that, but Orca's command line does, so the worker
-// runs `orca plugin open`, with fixed arguments and no shell.
+// Shows the plugin's own panel, and files at a line. Plugins have no call for either, but Orca's command line does, so
+// the worker runs `orca plugin open` and `orca file open`, with no shell.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
@@ -38,6 +38,14 @@ const runCli: Cli = (args) =>
       }
     })
   })
+
+/** Opens a file of a worktree at a line, and goes there. Rejects with Orca's reason. */
+export const createFileOpener =
+  (cli: Cli = runCli) =>
+  async (root: string, path: string, line: number): Promise<void> => {
+    const answer = await cli(['file', 'open', `${root}/${path}`, '--line', String(line), '--worktree', `path:${root}`, '--focus'])
+    if (!answer.ok) throw new Error(`Orca could not open ${path}: ${answer.error?.message ?? 'no reason given'}`)
+  }
 
 /** The key this plugin is installed under, if it is. */
 const installedKey = ({ result }: CliAnswer): string | undefined =>

@@ -6,6 +6,7 @@ import { taskWords, type BuildDef } from './core/build'
 import { buildCommand, listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
+import type { DebugState } from './core/debug'
 import { trimForPanel } from './core/filter'
 import { cleanScript, scriptCommand, stopsGently, terminalLine } from './core/hooks'
 import { isFinished, nameOf, noticesOf } from './core/run-status'
@@ -27,9 +28,11 @@ import { commandsOf, createCommands } from './services/commands'
 import { createExitFiles } from './services/exit-files'
 import { createFavorites } from './services/favorites'
 import { createHooks } from './services/hooks'
+import { createDebugger } from './services/debugger'
+import { createJavaFiles } from './services/java-files'
 import { createListingQueue } from './services/listing-queue'
 import { createManualBuilds } from './services/manual-builds'
-import { createPanelOpener } from './services/orca-cli'
+import { createFileOpener, createPanelOpener } from './services/orca-cli'
 import { createRuns, isRun } from './services/runs'
 import { createScanner, programFor, type CommandsOf } from './services/scan'
 import { readSettings, type Settings } from './services/settings'
@@ -60,8 +63,13 @@ const isGone = (dir: string): boolean =>
 
 let close: (() => Promise<unknown>) | undefined
 
-/** `openPanel` shows the plugin's panel in Orca's sidebar. `agentWaitMs`: how long an agent waits for a run; only tests say. */
-export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: number) => (orca: OrcaWorkerApi): void => {
+type OpenFile = (root: string, path: string, line: number) => Promise<void>
+
+/**
+ * `openPanel` shows the plugin's panel in Orca's sidebar. `agentWaitMs`: how long an agent waits for a run; only tests
+ * say. `openFile` shows a file in Orca: tests that do not name one open none.
+ */
+export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: number, openFile: OpenFile = async () => undefined) => (orca: OrcaWorkerApi): void => {
   const workspaces = createWorkspaces(orca)
   const favorites = createFavorites(orca, workspaces.all)
   const commands = createCommands(orca, workspaces.all)
@@ -137,7 +145,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   close = async () => {
     queue.close()
     agents.close()
-    return Promise.all([runs.close(), favorites.flush(), commands.flush(), hooks.flush(), last.flush(), manual.flush()])
+    return Promise.all([debug.close(), runs.close(), favorites.flush(), commands.flush(), hooks.flush(), last.flush(), manual.flush()])
   }
 
   const readState = async (): Promise<RunnerState> => {
@@ -435,6 +443,42 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     (message) => orca.log(message)
   )
 
+  const tellDebug = async (): Promise<DebugState> => {
+    const state = await debug.state()
+    orca.panels.post('debug.changed', state)
+    return state
+  }
+  const debug = createDebugger(orca, {
+    workspaces,
+    files: createJavaFiles(),
+    openFile,
+    notify: async (title, body) => {
+      if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title, body })
+    },
+    changed: () => void tellDebug().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
+  })
+
+  /** Does it, then answers with the state. Panels in other windows are told too. */
+  const debugging = async (task: Promise<void>): Promise<DebugState> => {
+    await task
+    return tellDebug()
+  }
+  orca.panels.handle('debug.state', () => debug.state())
+  orca.panels.handle('debug.connection.save', (input) => debugging(debug.saveConnection(input)))
+  orca.panels.handle('debug.connection.remove', ({ id }) => debugging(debug.removeConnection(id)))
+  orca.panels.handle('debug.connect', ({ id }) => debugging(debug.connect(id)))
+  orca.panels.handle('debug.disconnect', () => debugging(debug.disconnect()))
+  orca.panels.handle('debug.files', async ({ text }) => ({ paths: await debug.offer(text) }))
+  orca.panels.handle('debug.breakpoint.add', ({ text }) => debugging(debug.addBreakpoint(text)))
+  orca.panels.handle('debug.breakpoint.set', ({ id, ...change }) => debugging(debug.setBreakpoint(id, change)))
+  orca.panels.handle('debug.breakpoint.remove', ({ id }) => debugging(debug.removeBreakpoint(id)))
+  orca.panels.handle('debug.breakpoint.open', ({ id }) => debugging(debug.openBreakpoint(id)))
+  orca.panels.handle('debug.select', ({ thread, frame }) => debugging(debug.select(thread, frame)))
+  orca.panels.handle('debug.children', async (object) => ({ variables: await debug.children(object) }))
+  orca.panels.handle('debug.resume', ({ thread }) => debugging(debug.resume(thread)))
+  orca.panels.handle('debug.step', ({ thread, kind }) => debugging(debug.step(thread, kind)))
+  orca.panels.handle('debug.skip', ({ thread }) => debugging(debug.skip(thread)))
+
   orca.panels.handle('hooks.save', async ({ key, before, after, always }) => {
     await hooks.set(key, { before, after, always })
     return publish()
@@ -527,4 +571,4 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 /** Orca waits up to 2 seconds for this before it stops the worker. */
 export const deactivate = (): Promise<unknown> | undefined => close?.()
 
-export default activateWith(createPanelOpener())
+export default activateWith(createPanelOpener(), undefined, createFileOpener())
