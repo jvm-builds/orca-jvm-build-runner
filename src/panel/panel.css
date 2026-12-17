@@ -209,6 +209,12 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-debug_mark.is-set::before, .c-debug_mark.is-idle::before { background: #f14c4c; }
 .c-debug_mark.is-off::before { border-color: var(--orca-muted-foreground); }
 .c-debug_mark.is-no-code::before { border-color: #e2c08d; }
+.is-muted .c-debug_mark { position: relative; }
+.is-muted .c-debug_mark::before { background: none; }
+.is-muted .c-debug_mark::after { content: ''; position: absolute; width: 16px; border-top: 2px solid var(--orca-foreground); transform: rotate(-45deg); }
+.c-debug_use { display: block; max-width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; }
+.c-debug_all { display: flex; align-items: center; gap: 2px; }
+.c-debug_mute.is-active { background: color-mix(in srgb, #f14c4c 25%, transparent); color: var(--orca-foreground); }
 .c-debug_mark:hover { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); }
 .c-debug_link { flex: 0 1 auto; min-width: 60px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-debug_link:hover { text-decoration: underline; }

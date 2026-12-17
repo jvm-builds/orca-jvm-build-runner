@@ -27,6 +27,8 @@ All three checks must pass before a change is done.
 - **Script**: any command of the person's shell, saved under a name. It belongs to the worktree, not to a build: its tool is
   `shell`.
 - **Run**: one task or command started from the panel or by an agent, in its own terminal.
+- **Debug tab**: the one of the panel. **Debug view**: a file with its breakpoints, in an editor tab. **Muted**: no breakpoint stops
+  anything, whether it is on or off.
 - **Connection**: an app that listens for a debugger on this computer, by its port. A **stop** is a thread that a breakpoint or a
   step paused.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
@@ -34,9 +36,9 @@ All three checks must pass before a change is done.
 
 ## Code
 
-- `src/core` and `src/panel/view.ts` are pure: no side effects. Those are in `src/services`, called by `src/worker.ts`.
-- Panel and worker only talk through `src/protocol.ts`.
-- Everything put in the panel's HTML goes through `esc`.
+- `src/core`, `src/panel/view.ts` and `src/code/view.ts` are pure: no side effects. Those are in `src/services`, called by `src/worker.ts`.
+- Panel, Debug view and worker only talk through `src/protocol.ts`.
+- Everything put in HTML goes through `esc`.
 - Tests sit next to the code (`x.test.ts`) and use `orca/testing`. Worker tests must fake the panel opener, or they open
   the panel in the real Orca.
 - Every command must work in POSIX shells and in PowerShell 5, which has no `&&`.
@@ -63,6 +65,10 @@ Ask before changing one of these.
 - A task started in another worktree does not move Orca there.
 - **The debugger only reads**, connects only to this computer, and agents have no access to it yet. Nothing resumes by itself,
   and a stop never moves Orca to another worktree. Disconnecting always lets the app go on.
+- **No command comes with a key.** Orca turns off every command of two plugins that have the same one. The person gives them
+  keys.
+- The Debug view only shows code, and is never the default view of a file. It stays easy to drop, for when Orca lets plugins into
+  its own editor.
 - A module's Maven phase runs with `-pl … -am`, a goal with `-pl` alone.
 - No `package.json` scripts: duknd's Workspace Script Runner has them. The person's own scripts only come from what they typed, never from a file.
 
@@ -73,6 +79,8 @@ Ask before changing one of these.
   `src/services/tool-env.ts` asks the person's shell. Do not go back to `process.env`.
 - **Those variables can hold secrets**: never save or log them. The same goes for a run's output, which is only read to answer an agent,
   and for what the debugger reads.
+- Orca gives a custom editor the text of a file, but neither its path nor a line: see `source-id.ts`. It also keeps the view a tab
+  has, so opening a file at a line does not leave the Debug view.
 - Orca tells plugins neither when a command ends (hence the exit files) nor how to open their own panel (hence
   `orca plugin open`).
 - Orca reloads a folder loaded with `plugin dev load` on every save. New capabilities need a new approval.

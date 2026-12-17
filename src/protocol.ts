@@ -1,14 +1,18 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { BuildTimes } from './core/build-times'
-import type { DebugState, ObjectRef, SavedBreakpoint, StepKind, Variable } from './core/debug'
+import type { CodeState, DebugState, ObjectRef, SavedBreakpoint, StepKind, Variable } from './core/debug'
 import type { ViewRequest } from './core/filter'
 import type { Hooks } from './core/hooks'
+import type { SourceId } from './core/source-id'
 import type { CommandHelp, RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
 
 /** A command line as typed. Tasks that do not say where they run are those of `module`, when the editor was opened from one. */
 export type LineInput = { buildId: string; module: string | null; line: string }
+
+/** A file of a worktree. `path` starts from the folder of the worktree, `root`. */
+export type FileInput = { root: string; path: string }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -55,22 +59,38 @@ declare module 'orca' {
     'debug.connect': { input: { id: string }; output: DebugState }
     /** The app drops its breakpoints and goes on. */
     'debug.disconnect': { output: DebugState }
+    /** Connects from the focused worktree instead: its breakpoints then stop the app, and no longer those of the other. */
+    'debug.worktree': { output: DebugState }
     /** Files for what is typed so far, from the worktree's folder. */
     'debug.files': { input: { text: string }; output: { paths: string[] } }
+    /** Shows the file of a class in the Debug view. `text` is as typed: `OrderService:`. */
+    'debug.file.open': { input: { text: string }; output: DebugState }
     /** `text` is as typed: `OrderService:42`. */
     'debug.breakpoint.add': { input: { text: string }; output: DebugState }
     'debug.breakpoint.set': { input: { id: string } & Partial<Pick<SavedBreakpoint, 'on' | 'pause'>>; output: DebugState }
     'debug.breakpoint.remove': { input: { id: string }; output: DebugState }
     'debug.breakpoint.open': { input: { id: string }; output: DebugState }
+    /** Every breakpoint of the worktree. */
+    'debug.breakpoints.remove': { output: DebugState }
+    /** Nothing stops while they are muted; each one keeps being on or off. */
+    'debug.breakpoints.mute': { input: { on: boolean }; output: DebugState }
     /** Shows a line of the stack of a paused thread, and its file. */
     'debug.select': { input: { thread: string; frame: number }; output: DebugState }
     /** What an object or an array holds. */
     'debug.children': { input: ObjectRef; output: { variables: Variable[] } }
     /** `thread` null: all that are paused. */
     'debug.resume': { input: { thread: string | null }; output: DebugState }
-    'debug.step': { input: { thread: string; kind: StepKind }; output: DebugState }
+    /** `seenIn`: the file of the Debug view that asks. While the step stays in it, Orca has nothing to open. */
+    'debug.step': { input: { thread: string; kind: StepKind; seenIn?: FileInput }; output: DebugState }
     /** Turns off the breakpoints that paused the thread, and lets go all that they paused. */
     'debug.skip': { input: { thread: string }; output: DebugState }
+    /** Finds the file a Debug view shows, as Orca does not name it. Null when the worktree does not have it. */
+    'code.open': { input: SourceId; output: CodeState | null }
+    'code.state': { input: FileInput; output: CodeState }
+    /** Adds a breakpoint, or removes the one that is there. */
+    'code.toggle': { input: FileInput & { line: number }; output: CodeState }
+    /** Goes to a line in Orca's own editor. */
+    'code.edit': { input: FileInput & { line: number }; output: { ok: true } }
   }
   interface PluginPanelEvents {
     /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */
@@ -79,6 +99,8 @@ declare module 'orca' {
     'runner.changed': RunnerState
     /** Posted when the app stops, loads the class of a breakpoint or ends. */
     'debug.changed': DebugState
+    /** Posted with it: each Debug view then asks for its file. */
+    'code.changed': null
     /** Posted when a build tool answered or failed, and when Gradle is asked after a wait. */
     'tasks.changed': { buildId: string }
   }

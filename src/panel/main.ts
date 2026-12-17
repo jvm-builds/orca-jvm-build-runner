@@ -1,6 +1,7 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
 import { formatDuration } from '../core/run-status'
 import type { StepKind } from '../core/debug'
+import { moveOf } from '../core/debug-keys'
 import type { RunnerState } from '../core/types'
 import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
@@ -106,7 +107,11 @@ const editor = createEditor(
 )
 const editorBox = createEditorBox(editor)
 const hooksBox = createHooksBox({ save: (key, hooks) => store.saveHooks(key, hooks), close: () => store.showHooks(null) })
-const breakpointBox = createBreakpointBox({ offer: (text) => store.debug.offer(text), add: (text) => store.debug.addBreakpoint(text) })
+const breakpointBox = createBreakpointBox({
+  offer: (text) => store.debug.offer(text),
+  add: (text) => store.debug.addBreakpoint(text),
+  open: (text) => store.debug.openClass(text)
+})
 const connectionBox = createConnectionBox({ save: (connection) => store.debug.saveConnection(connection), close: () => store.debug.showConnection(null) })
 
 /**
@@ -215,6 +220,9 @@ Object.assign(actions, {
   'debug-breakpoint-pause': (el) => store.debug.setBreakpoint(el.dataset.id ?? '', { pause: el.dataset.pause === 'thread' ? 'all' : 'thread' }),
   'debug-breakpoint-remove': (el) => store.debug.removeBreakpoint(el.dataset.id ?? ''),
   'debug-breakpoint-open': (el) => store.debug.openBreakpoint(el.dataset.id ?? ''),
+  'debug-worktree': () => store.debug.useWorktree(),
+  'debug-mute': (el) => store.debug.mute(el.dataset.on !== 'true'),
+  'debug-breakpoints-remove': () => store.debug.removeBreakpoints(),
   'debug-frame': (el) => store.debug.select(threadOf(el), Number(el.dataset.frame)),
   'debug-stack': () => store.debug.toggleFrames(),
   'debug-resume': (el) => store.debug.resume(threadOf(el)),
@@ -233,6 +241,14 @@ const dispatch = (target: EventTarget | null): void => {
 document.addEventListener('click', (event) => dispatch(event.target))
 document.addEventListener('keydown', (event) => {
   const el = event.target as HTMLElement
+  const move = store.get().tab === 'debug' ? moveOf(event) : null
+  if (move) {
+    event.preventDefault()
+    const thread = store.get().debug?.current?.thread
+    // A key held down would step past what the person wants to see.
+    if (thread && !event.repeat) void (move === 'resume' ? store.debug.resume(thread) : store.debug.step(thread, move))
+    return
+  }
   if ((event.key === 'Enter' || event.key === ' ') && (el.classList?.contains('c-row') || el.classList?.contains('c-group_head') || el.classList?.contains('c-debug_variable'))) {
     if (event.key === ' ') event.preventDefault()
     dispatch(el)

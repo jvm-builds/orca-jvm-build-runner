@@ -1,5 +1,6 @@
 // What the Debug tab shows: the worker makes it, the panel draws it. All plain JSON, and pure logic.
 import type { StepKind } from './jdwp'
+import { bareName } from './languages'
 
 /** `waiting`: the app has not loaded the class yet. `no-code`: it has, and nothing runs on that line. */
 export type BreakpointState = 'set' | 'waiting' | 'no-code'
@@ -54,7 +55,11 @@ export type DebugState = {
   worktree: string | null
   connections: Connection[]
   breakpoints: ShownBreakpoint[]
+  /** No breakpoint stops anything, whether it is on or off. Forgotten when Orca closes. */
+  muted: boolean
   session: DebugSessionInfo | null
+  /** The focused worktree, when the debugger is connected from another one and it has breakpoints that are on: those do not stop. */
+  elsewhere: { worktree: string; breakpoints: number } | null
   stops: ShownStop[]
   current: ShownThread | null
   /** Why the last session ended, or could not start. */
@@ -63,13 +68,33 @@ export type DebugState = {
 
 export type { StepKind }
 
+/** What the Debug view of a file shows over its code. */
+export type CodeState = {
+  root: string
+  /** From the worktree's folder. */
+  path: string
+  breakpoints: ShownBreakpoint[]
+  muted: boolean
+  /** The paused thread the person looks at, in any file. */
+  thread: string | null
+  /** Its line, when the chosen line of the stack is in this file. */
+  here: number | null
+  /** That line runs next: it is not one further down the stack. */
+  top: boolean
+  otherCode: boolean
+  /** The worktree the debugger is connected from, when it is not that of this file: nothing stops here. */
+  connectedFrom: string | null
+  /** Where to go: a new `id` each time. */
+  reveal: { line: number; id: number } | null
+}
+
 /** `OrderService.total:42`, as a stack shows it: the class without its package. */
 export const frameText = ({ type, method, line }: Pick<ShownFrame, 'type' | 'method' | 'line'>): string =>
   `${type.slice(type.lastIndexOf('.') + 1)}.${method}${line === null ? '' : `:${line}`}`
 
 /** `OrderService:42`. */
 export const breakpointText = ({ path, line }: Pick<SavedBreakpoint, 'path' | 'line'>): string =>
-  `${path.slice(path.lastIndexOf('/') + 1).replace(/\.java$/, '')}:${line}`
+  `${bareName(path)}:${line}`
 
 const MAX_NAME = 80
 

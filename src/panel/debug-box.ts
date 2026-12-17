@@ -1,5 +1,7 @@
 // The two forms of the Debug tab: a new breakpoint, and a connection. Like the command editor, their elements are kept and
 // moved back in after each paint of the list, so that a stop does not lose what is being typed.
+import { completeName, isComplete } from '../core/java-files'
+import { bareName as nameOf } from '../core/languages'
 import { esc } from './html'
 
 /** Keeps an element, with its focus and cursor, across paints. */
@@ -27,21 +29,24 @@ type BreakpointOptions = {
   offer: (text: string) => Promise<string[]>
   /** Adds it; answers with why it could not, or null. */
   add: (text: string) => Promise<string | null>
+  /** Shows the file of a class that has no line yet; answers the same. */
+  open: (text: string) => Promise<string | null>
 }
 
-const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.java$/, '')
-
-export const createBreakpointBox = ({ offer, add }: BreakpointOptions) => {
+export const createBreakpointBox = ({ offer, add, open }: BreakpointOptions) => {
   const element = document.createElement('div')
   element.className = 'c-debug_add'
   element.innerHTML = `
-    <input class="c-editor_input is-code" type="text" maxlength="500" autocomplete="off" spellcheck="false" placeholder="OrderService:42" aria-label="New breakpoint: a class and a line" />
+    <input class="c-editor_input is-code" type="text" maxlength="500" autocomplete="off" spellcheck="false" placeholder="UserService:42" aria-label="New breakpoint: a class and a line. A class alone opens its file" />
     <div class="c-debug_offer" role="listbox"></div>
-    <div class="c-editor_note is-danger" role="alert" hidden></div>`
-  const [input, list, error] = element.children as unknown as [HTMLInputElement, HTMLElement, HTMLElement]
+    <div class="c-editor_note is-danger" role="alert" hidden></div>
+    <div class="c-editor_note" role="status" hidden>Opening…</div>`
+  const [input, list, error, opening] = element.children as unknown as [HTMLInputElement, HTMLElement, HTMLElement, HTMLElement]
   let paths: string[] = []
   let active = 0
   let asked = 0
+  /** The offers for what is typed, on their way. */
+  let latest: Promise<void> = Promise.resolve()
 
   const paintList = (): void => {
     list.innerHTML = paths
@@ -61,18 +66,35 @@ export const createBreakpointBox = ({ offer, add }: BreakpointOptions) => {
     error.textContent = text
   }
 
-  /** Several files can have one name: those are written with their folders. */
   const pick = (at: number): void => {
     const path = paths[at]
     if (!path) return
     const line = /:\d*$/.exec(input.value)?.[0] ?? ':'
-    const alone = paths.filter((one) => nameOf(one) === nameOf(path)).length === 1
-    input.value = (alone ? nameOf(path) : path) + line
+    input.value = completeName(paths, path, input.value) + line
     hide()
     input.focus()
   }
 
+  const isChosen = (): boolean => {
+    const path = paths[active]
+    return !path || isComplete(input.value, completeName(paths, path, input.value))
+  }
+
+  /** The name stays, for the line that the person finds in the file. */
+  const show = async (): Promise<void> => {
+    hide()
+    showError(null)
+    const text = input.value.trim().replace(/:?$/, ':')
+    if (text === ':') return
+    input.value = text
+    opening.hidden = false
+    const problem = await open(text)
+    opening.hidden = true
+    if (input.value === text) showError(problem)
+  }
+
   const submit = async (): Promise<void> => {
+    if (!/:\d+$/.test(input.value.trim())) return show()
     hide()
     const text = input.value
     const problem = await add(text)
@@ -80,7 +102,7 @@ export const createBreakpointBox = ({ offer, add }: BreakpointOptions) => {
     if (!problem && input.value === text) input.value = ''
   }
 
-  input.addEventListener('input', async () => {
+  const find = async (): Promise<void> => {
     showError(null)
     const mine = ++asked
     // Once a line is being typed, the class is chosen.
@@ -89,13 +111,14 @@ export const createBreakpointBox = ({ offer, add }: BreakpointOptions) => {
     paths = found
     active = 0
     paintList()
-  })
+  }
+  input.addEventListener('input', () => void (latest = find()))
   input.addEventListener('keydown', (event) => {
     if (event.isComposing) return
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (paths.length) pick(active)
-      else void submit()
+      // Someone who types fast is ahead of the offers.
+      void latest.then(() => (isChosen() ? submit() : pick(active)))
     } else if (event.key === 'Tab' && paths.length) {
       event.preventDefault()
       pick(active)

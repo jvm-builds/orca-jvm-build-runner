@@ -4,7 +4,7 @@ import type { BuildTimes } from '../core/build-times'
 import type { DebugState, StepKind } from '../core/debug'
 import type { ViewRequest } from '../core/filter'
 import type { Hooks } from '../core/hooks'
-import type { OpenVariables } from './debug-view'
+import { ALL_BREAKPOINTS, type OpenVariables } from './debug-view'
 import type { BuildInfo, RunnerState, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running' | 'debug'
@@ -317,6 +317,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     debug: {
       connect: (id: string) => debugging(() => request('debug.connect', { id })),
       disconnect: () => debugging(() => request('debug.disconnect')),
+      useWorktree: () => debugging(() => request('debug.worktree')),
       showConnection: (connectionAt: string | null) => patch({ connectionAt }),
       saveConnection: async (connection: { id?: string; name: string; port: string }): Promise<string | null> => {
         const problem = await debugForm(() => request('debug.connection.save', connection))
@@ -330,9 +331,17 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
         await debugging(() => request('debug.connection.remove', { id }))
       },
       offer: async (text: string): Promise<string[]> => (await request('debug.files', { text })).paths,
+      openClass: (text: string) => debugForm(() => request('debug.file.open', { text })),
       addBreakpoint: (text: string) => debugForm(() => request('debug.breakpoint.add', { text })),
       setBreakpoint: (id: string, change: { on?: boolean; pause?: 'thread' | 'all' }) => debugging(() => request('debug.breakpoint.set', { id, ...change })),
       removeBreakpoint: (id: string) => debugging(() => request('debug.breakpoint.remove', { id })),
+      mute: (on: boolean) => debugging(() => request('debug.breakpoints.mute', { on })),
+      /** On the second click. */
+      removeBreakpoints: async (): Promise<void> => {
+        if (state.asking !== ALL_BREAKPOINTS) return ask(ALL_BREAKPOINTS)
+        if (now() - askedAt < DOUBLE_CLICK_MS) return
+        await debugging(() => request('debug.breakpoints.remove'))
+      },
       openBreakpoint: (id: string) => debugging(() => request('debug.breakpoint.open', { id })),
       select: (thread: string, frame: number) => debugging(() => request('debug.select', { thread, frame })),
       resume: (thread: string | null) => debugging(() => request('debug.resume', { thread })),

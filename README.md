@@ -276,18 +276,48 @@ The **Debug** tab connects to a Java app that runs on this computer, stops it at
    | Any other | `java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=localhost:5005 …` |
 
 2. In the Debug tab, **New connection**: a name and the port. Then **Connect**.
-3. Type a breakpoint, such as `OrderService:42`: the names of your classes are completed.
-4. When a thread gets there, the file opens at the line, and the tab shows the code, the variables and the stack.
+3. In the Debug tab, type the name of a class. Enter completes it, and Enter again opens its file: click next to a line number to add a
+   breakpoint. When you know the line, type it too, such as `UserService:42`. For a Java file that is already open, click the pen
+   (**Debug**) at the top right of its tab.
+4. When a thread gets there, the file opens in the Debug view with the line marked, and the tab shows the variables and the
+   stack.
 
 From there: resume, step over, into or out, open a variable to see what it holds, or click a line of the stack. **Turn off
 and resume** turns off the breakpoint and lets go every thread it paused, for when it stops too often.
 
+**The Debug view** shows a Java file, read only, in the font of Orca's editor. Files still open in Orca's own editor: the Debug
+view is the pen at the top right of their tab, and what the debugger opens.
+
+- Click next to a line number to add a breakpoint, and again to remove it. Right-click the dot to turn it off, or to pause the
+  whole app.
+- **Edit** sets Orca's editor to the same line; then click `<>` (**Source**), next to the pen. Orca lets no plugin make that switch.
+- Orca does not tell a plugin which file a view shows. It is found by its text, package and class, in the worktree you are in.
+
+**Keys**, in the Debug tab and the Debug view, once you clicked in one of them:
+
+| Key | Does |
+| --- | --- |
+| `F8` | step over |
+| `F7` | step into |
+| `Shift+F8` | step out |
+| `F9` | resume |
+
+For the rest of Orca, the same four are commands, **Debugger: Step over** and so on. They come without a key, as Orca turns off
+both plugins when two of them have the same one: give them one under **Plugins** in Orca's shortcut settings, such as `Ctrl+F8`.
+
+**Breakpoints**
+
 - A breakpoint pauses the **thread** that gets there, and the rest of the app goes on. Click **thread** to pause the
   **whole app** instead.
 - A full dot is a breakpoint that can stop. A ring is one that cannot yet: the app has not loaded its class, or no code runs
-  on that line. Click the dot to turn it off or on.
+  on that line. Click the dot in the Debug tab to turn it off or on.
+- The crossed dot above the list **mutes** all breakpoints of the worktree: nothing stops until you click it again, and each one
+  stays on or off as it was. What is paused stays paused. It is forgotten when Orca closes. The bin removes them all, on a second
+  click.
 - Connections are shared by the worktrees of a project. Breakpoints belong to one worktree, as a line is another one on
-  another branch. The debugger stays with the worktree it was connected from.
+  another branch. The debugger stays with the worktree it was connected from. When you are in another one that has breakpoints,
+  the tab says that those do not stop, and **Use … instead** moves the debugger there without a new connection.
+  If that worktree is of another project, the connection is saved in that project too.
 - **Connect from the worktree the app was started or deployed from.** Otherwise its lines are those of other code. The tab says so
   when the file does not have the variables of the running class; a smaller difference goes unnoticed.
 - When you look at another worktree, a stop only sends a notification: Orca does not move you. Another one comes when a
@@ -296,7 +326,7 @@ and resume** turns off the breakpoint and lets go every thread it paused, for wh
 - It only reads: it never changes a value or runs code of yours. Agents have no access to it.
 
 What it cannot do: evaluate an expression, stop on a condition or an exception, change a value or reload code. Orca's
-editor has no place for a plugin's breakpoints, hence the list. An app takes one debugger at a time: disconnect here to use
+editor has no place for a plugin's breakpoints, hence the Debug view. An app takes one debugger at a time: disconnect here to use
 your IDE's. Only Java files are found, not Kotlin ones.
 
 ### Frequent and Running: one section per worktree
@@ -316,7 +346,7 @@ The ▶ in Orca's status bar opens the panel on the Frequent tab (in about a sec
 so the plugin runs `orca plugin open`). While tasks run, it shows which. It turns red when a task failed, until
 you click it. **General: Show in status bar** hides it, always or while nothing runs.
 
-The same action is in Orca's command palette as **Show frequent tasks**.
+The same action is in Orca's **Search everything** as **Show frequent tasks**.
 
 ### Build times (experiment)
 
@@ -463,7 +493,7 @@ local repository. It runs Gradle itself to list the tasks of the builds you open
 turn **Gradle: List tasks automatically** off. It runs Maven itself only when you click **List all goals**. It then
 starts your shell to read your environment variables, as Orca hands few of them to plugins, and passes them on to
 Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
-saved or logged. It runs Orca's own command line when you click its status bar item, and to open a file at a line while you
+saved or logged. It runs Orca's own command line when you click its status bar item, and to open a file while you
 debug. It runs Git to list your Java files once you use the Debug tab. With **Gradle: Track build times**
 on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends
 nothing over the network: with **Agents: Let agents run tasks** on, it answers
@@ -514,8 +544,8 @@ src/
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
-    orca-cli.ts           opens the plugin's panel, and files at a line
-    debugger.ts           the Debug tab's connections and breakpoints, and what is paused
+    orca-cli.ts           opens the plugin's panel and Debug view, and files at a line
+    debugger.ts           the debugger's connections and breakpoints, and what is paused
     debug-session.ts      a debugger attached to one app: breakpoints, steps, variables
     jdwp-connection.ts    the connection to the debug port of a JVM
     java-files.ts         the Java files of a worktree
@@ -546,8 +576,16 @@ src/
     xml.ts                a small XML reader, for poms
     jdwp.ts               the messages of the JVM's debug protocol
     debug.ts              what the Debug tab shows, and its texts
+    debug-keys.ts         the debugger's keys
     java-files.ts         from a typed class to a file, and from the stack back to it
+    languages.ts          the languages the debugger knows: endings and keywords
+    highlight.ts          colours for code
+    source-id.ts          finds the file a Debug view shows
     folders.ts, node-fs.ts, tool-run.ts, types.ts
+  code/                   the Debug view of a file
+    index.html, code.css  markup and styles
+    view.ts               code and breakpoints → HTML (pure, escaped)
+    main.ts               clicks in the margin, the menu, keys and scrolling
   panel/
     index.html, panel.css markup and styles (Orca theme variables)
     view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups

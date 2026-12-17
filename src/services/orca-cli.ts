@@ -1,4 +1,4 @@
-// Shows the plugin's own panel, and files at a line. Plugins have no call for either, but Orca's command line does, so
+// Shows the plugin's own panel and Debug view, and files at a line. Plugins have no call for these, but Orca's command line does, so
 // the worker runs `orca plugin open` and `orca file open`, with no shell.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -52,13 +52,12 @@ const installedKey = ({ result }: CliAnswer): string | undefined =>
   ((result as { plugins?: { pluginKey: string; name: string }[] } | undefined)?.plugins ?? [])
     .find(({ pluginKey, name }) => pluginKey.endsWith(`.${PLUGIN_ID}`) && name === PLUGIN_NAME)?.pluginKey
 
-/** Opens the panel in Orca's sidebar, or rejects with Orca's reason. */
-export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
+/** Opens something of this plugin, `what`, or rejects with Orca's reason. */
+const createOpener = (cli: Cli) => {
   // A plugin is not told its key: `local.<id>` from a folder, `<owner>.<id>` once installed.
   let key = `local.${PLUGIN_ID}`
-  const open = (): Promise<CliAnswer> => cli(['plugin', 'open', key, '--panel', PANEL_ID])
-
-  const openOnce = async (): Promise<void> => {
+  return async (what: string, ...args: string[]): Promise<void> => {
+    const open = (): Promise<CliAnswer> => cli(['plugin', 'open', key, ...args])
     let answer = await open()
     if (answer.error?.code === 'plugin_not_found') {
       const installed = installedKey(await cli(['plugin', 'list']))
@@ -67,10 +66,20 @@ export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
         answer = await open()
       }
     }
-    if (!answer.ok) throw new Error(`Orca could not show the panel: ${answer.error?.message ?? 'no reason given'}`)
+    if (!answer.ok) throw new Error(`Orca could not show ${what}: ${answer.error?.message ?? 'no reason given'}`)
   }
+}
 
+/** Opens the panel in Orca's sidebar. */
+export const createPanelOpener = (cli: Cli = runCli): (() => Promise<void>) => {
+  const open = createOpener(cli)
   // Clicks while it opens wait for the same answer.
   let opening: Promise<void> | undefined
-  return () => (opening ??= openOnce().finally(() => (opening = undefined)))
+  return () => (opening ??= open('the panel', '--panel', PANEL_ID).finally(() => (opening = undefined)))
+}
+
+/** Opens a file of a worktree in the Debug view. The view asks the worker for the line. */
+export const createCodeOpener = (cli: Cli = runCli): ((root: string, path: string) => Promise<void>) => {
+  const open = createOpener(cli)
+  return (root, path) => open(`the Debug view of ${path}`, '--editor', `${root}/${path}`)
 }

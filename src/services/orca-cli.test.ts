@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { cliPath, createPanelOpener, type CliAnswer } from './orca-cli'
+import { cliPath, createCodeOpener, createPanelOpener, type CliAnswer } from './orca-cli'
 
 test('uses the command line shipped with the app, under its name on each system', () => {
   const all = () => true
@@ -38,6 +38,13 @@ test('looks its key up once when installed, past another plugin with the same id
   assert.deepEqual(asked.map((line) => line.split(' ').slice(1, 3).join(' ')), [
     'open local.runner', 'list', 'open acme.runner', 'open acme.runner'
   ])
+})
+
+test('opens a file in the Debug view', async () => {
+  const { asked, cli } = fakeCli('acme.runner')
+  const open = createCodeOpener(cli)
+  await open('C:/shop', 'src/Order.java')
+  assert.equal(asked.at(-1), 'plugin open acme.runner --editor C:/shop/src/Order.java')
 })
 
 test("says Orca's reason when it cannot", async () => {

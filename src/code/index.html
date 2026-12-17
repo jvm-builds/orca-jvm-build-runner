@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./code.css" />
+  </head>
+  <body>
+    <header class="c-bar">
+      <span class="c-bar_text" id="about"></span>
+      <button class="c-bar_btn" id="edit" title="Go to this line in Orca's editor">Edit</button>
+    </header>
+    <div class="c-notice" id="notice" role="status" hidden></div>
+    <main class="c-code" id="code" tabindex="0" aria-label="Code, read only"></main>
+    <div class="c-menu" id="menu" role="menu" hidden></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

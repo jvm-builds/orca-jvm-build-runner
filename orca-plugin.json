@@ -36,10 +36,37 @@
         "whenHidden": "keep"
       }
     ],
+    "customEditors": [
+      {
+        "id": "debug",
+        "title": "Debug",
+        "extensions": [
+          ".java"
+        ],
+        "entry": "src/code/index.html",
+        "priority": "option"
+      }
+    ],
     "commands": [
       {
         "id": "show-frequent",
         "title": "Show frequent tasks"
+      },
+      {
+        "id": "debug-step-over",
+        "title": "Debugger: Step over"
+      },
+      {
+        "id": "debug-step-into",
+        "title": "Debugger: Step into"
+      },
+      {
+        "id": "debug-step-out",
+        "title": "Debugger: Step out"
+      },
+      {
+        "id": "debug-resume",
+        "title": "Debugger: Resume"
       }
     ],
     "statusBarItems": [

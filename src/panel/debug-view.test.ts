@@ -4,7 +4,7 @@ import { debugView } from './debug-view'
 
 const TOMCAT = { id: 'c1', name: 'Tomcat', port: 8000 }
 const STATE: DebugState = {
-  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], session: null, stops: [], current: null, message: null,
+  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], session: null, stops: [], current: null, message: null, muted: false, elsewhere: null,
   breakpoints: [{ id: 'b1', path: 'src/com/example/OrderService.java', line: 42, type: 'com.example.OrderService', on: true, pause: 'thread' }]
 }
 const PAUSED: DebugState = {
@@ -41,6 +41,18 @@ test('shows what is paused: the line, its variables and the other threads', () =
   assert.equal(/New connection|data-action="debug-connect"/.test(html), false)
 })
 
+test('says when the breakpoints of the worktree one looks at do not stop', () => {
+  assert.equal(/data-action="debug-worktree"/.test(view(PAUSED)), false)
+  assert.match(view({ ...PAUSED, elsewhere: { worktree: 'fix', breakpoints: 3 } }), /connected from <b>master<\/b>: its 3 breakpoints do not[^]*Use fix instead/)
+  assert.match(view({ ...PAUSED, elsewhere: { worktree: 'fix', breakpoints: 1 } }), /its breakpoint does not/)
+})
+
+test('always shows the connected app with its Disconnect button, even in a project without that connection', () => {
+  const html = view({ ...PAUSED, connections: [] })
+  assert.match(html, /Tomcat[^]*data-action="debug-disconnect"/)
+  assert.equal(/--debug-jvm/.test(html), false)
+})
+
 test('says when the app runs other code than the file', () => {
   assert.equal(/runs other code/.test(view(PAUSED)), false)
   assert.match(view({ ...PAUSED, current: { ...PAUSED.current!, otherCode: true } }), /runs other code than this file in <b>master</)
@@ -49,6 +61,17 @@ test('says when the app runs other code than the file', () => {
 test('shows what an opened variable holds', () => {
   assert.match(view(PAUSED, { opened: { '/0:order': [{ name: 'discount', type: '', text: 'null' }] } }), /is-null">null</)
   assert.match(view(PAUSED, { opened: { '/0:order': [] } }), /empty/)
+})
+
+test('mutes or removes all breakpoints, and says where else they are set while there are none', () => {
+  assert.match(view(STATE), /data-action="debug-mute" data-on="false"/)
+  const muted = view({ ...STATE, muted: true })
+  assert.match(muted, /Breakpoints · muted/)
+  assert.match(muted, /aria-pressed="true"/)
+  assert.match(view(STATE, { asking: 'all breakpoints' }), /Remove all\?/)
+  const none = view({ ...STATE, breakpoints: [] })
+  assert.equal(/debug-mute|debug-breakpoints-remove/.test(none), false)
+  assert.match(none, /No breakpoints yet/)
 })
 
 test('says when a breakpoint cannot stop', () => {

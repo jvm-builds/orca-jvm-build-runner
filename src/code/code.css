@@ -1,0 +1,60 @@
+/* The Debug view of a file. Orca's theme variables for what is around the code; the colours of its editor for the code. */
+:root {
+  --comment: #6a9955; --string: #ce9178; --number: #b5cea8; --annotation: #dcdcaa; --keyword: #569cd6;
+  --red: #f14c4c; --amber: #e2c08d;
+  --code-font: var(--orca-font-mono, ui-monospace, monospace); --code-size: 13px; --code-line: 20px; --code-weight: normal;
+}
+html { color-scheme: dark; }
+html.light { color-scheme: light; --comment: #008000; --string: #a31515; --number: #098658; --annotation: #795e26; --keyword: #0000ff; --red: #e51400; --amber: #b07d2b; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; margin: 0; font: 12px/1.4 var(--orca-font-sans, system-ui, sans-serif); color: var(--orca-foreground); background: var(--orca-background); overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible { outline: 1px solid var(--orca-ring); }
+[hidden] { display: none !important; }
+
+.c-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--orca-border, var(--orca-input)); }
+.c-bar_text { flex: 1; min-width: 0; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-bar_btn { padding: 2px 10px; border: 1px solid var(--orca-input); border-radius: 4px; }
+.c-bar_btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+.c-notice { flex: none; padding: 6px 10px; background: color-mix(in srgb, var(--amber) 16%, transparent); }
+
+.c-notice.is-edit { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.c-notice .c-bar_btn { margin-left: 6px; border-color: currentColor; }
+.c-notice svg { width: 20px; height: 20px; padding: 3px; border: 1px solid currentColor; border-radius: 4px; }
+
+.c-code { flex: 1; min-height: 0; overflow: auto; outline: none; padding: 4px 0; font-family: var(--code-font); font-size: var(--code-size); font-weight: var(--code-weight); line-height: var(--code-line); tab-size: 4; }
+/* Chunks of lines that are off screen are not laid out: some files have thousands. */
+.c-chunk { content-visibility: auto; contain-intrinsic-size: auto 100px auto calc(var(--lines) * var(--code-line)); min-width: 100%; width: max-content; }
+.c-line { display: flex; height: var(--code-line); white-space: pre; }
+.c-line_text { flex: 1; padding-right: 24px; user-select: text; }
+.c-gutter { position: sticky; left: 0; z-index: 1; display: flex; flex: none; align-items: center; justify-content: flex-end; width: calc(44px + var(--digits) * 1ch); padding-right: 16px; color: var(--orca-muted-foreground); background: var(--orca-background); user-select: none; }
+.c-code.is-live .c-gutter { cursor: pointer; }
+
+/* A breakpoint: full when it can stop, a ring while it cannot, grey when it is off, with a line through it while all are muted. */
+.c-dot { position: absolute; left: 10px; width: 12px; height: 12px; border: 2px solid transparent; border-radius: 50%; }
+.c-code.is-live .c-gutter:hover .c-dot { background: color-mix(in srgb, var(--red) 35%, transparent); }
+.c-line.is-on .c-dot { border-color: var(--red); }
+.c-line:is(.is-set, .is-idle) .c-dot { background: var(--red) !important; }
+.c-line.is-no-code .c-dot { border-color: var(--amber); }
+.c-line.is-off .c-dot { border-color: var(--orca-muted-foreground); }
+.c-code.is-muted .c-line:is(.is-on, .is-off) .c-dot { background: none !important; }
+.c-code.is-muted .c-line:is(.is-on, .is-off) .c-dot::after { content: ''; position: absolute; left: -4px; top: 3px; width: 16px; border-top: 2px solid var(--orca-foreground); transform: rotate(-45deg); }
+
+.c-line.is-here { background: color-mix(in srgb, var(--amber) 20%, transparent); }
+.c-line.is-here .c-gutter { color: var(--amber); background: color-mix(in srgb, var(--amber) 20%, var(--orca-background)); }
+.c-line.is-here .c-gutter::after { content: ''; position: absolute; right: 4px; border: 5px solid transparent; border-left-color: var(--amber); border-right: 0; }
+/* Further down the stack: not the line that runs next. */
+.c-line.is-caller .c-gutter::after { border-left-color: transparent; }
+.c-line.is-shown { animation: shown 1.2s ease-out; }
+@keyframes shown { from { background: var(--orca-accent); } }
+
+.is-comment { color: var(--comment); }
+.is-string { color: var(--string); }
+.is-number { color: var(--number); }
+.is-annotation { color: var(--annotation); }
+.is-keyword { color: var(--keyword); }
+
+.c-menu { position: fixed; z-index: 2; min-width: 170px; padding: 4px; border: 1px solid var(--orca-border, var(--orca-input)); border-radius: 6px; background: var(--orca-popover, var(--orca-background)); box-shadow: 0 4px 16px rgb(0 0 0 / .3); }
+.c-menu button { display: block; width: 100%; padding: 4px 10px; border-radius: 4px; text-align: left; }
+.c-menu button:is(:hover, :focus-visible) { background: var(--orca-accent); color: var(--orca-accent-foreground); outline: none; }

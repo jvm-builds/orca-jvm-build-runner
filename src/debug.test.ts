@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { sourceId } from './core/source-id'
 import { ensureDir } from './services/cache-dir'
 import * as main from './worker'
 
@@ -29,7 +30,10 @@ const mounted = async () => {
       'statusBar.update': { ok: true }
     }
   })
-  const plugin = { default: main.activateWith(async () => undefined, undefined, async (root, path, line) => void opened.push(`${root}/${path}:${line}`)), deactivate: main.deactivate }
+  const plugin = { default: main.activateWith(async () => undefined, undefined, {
+    openFile: async (root, path, line) => void opened.push(`edit ${root}/${path}:${line}`),
+    openCode: async (root, path) => void opened.push(`${root}/${path}`)
+  }), deactivate: main.deactivate }
   return { worker: await mountWorker(plugin, { host }), opened, goTo: (next: number) => (at = next) }
 }
 
@@ -43,7 +47,7 @@ test('a breakpoint is typed by its class, and belongs to its worktree', async ()
   // Typed again, it is turned on again.
   assert.deepEqual((await worker.request('debug.breakpoint.add', { text: `${SHOP}:3` })).breakpoints.map((one) => [one.id, one.on]), [[id, true]])
   await worker.request('debug.breakpoint.open', { id })
-  assert.deepEqual(opened, [`${roots[0]}/${SHOP}:3`])
+  assert.deepEqual(opened, [`${roots[0]}/${SHOP}`])
   goTo(1)
   assert.deepEqual((await worker.request('debug.state')).breakpoints, [])
   goTo(0)
@@ -59,6 +63,61 @@ test('says why a breakpoint cannot be added', async () => {
   await refused('Util:1', /2 files have that name/)
   assert.deepEqual((await worker.request('debug.breakpoint.add', { text: 'lib/Util:1' })).breakpoints.map((one) => one.path), ['lib/com/example/lib/Util.java'])
   assert.deepEqual((await worker.request('debug.files', { text: 'order' })).paths, [SHOP])
+})
+
+test('a class without a line opens its file where the class starts, and adds nothing', async () => {
+  const { worker, opened } = await mounted()
+  for (const text of ['OrderService:', 'OrderService', SHOP]) assert.deepEqual((await worker.request('debug.file.open', { text })).breakpoints, [])
+  assert.deepEqual(opened, Array(3).fill(`${roots[0]}/${SHOP}`))
+  assert.equal((await worker.request('code.state', { root: roots[0], path: SHOP })).reveal?.line, 3)
+  const refused = (text: string, why: RegExp) => assert.rejects(worker.request('debug.file.open', { text }), why)
+  await refused('Missing:', /There is no Missing.java/)
+  await refused('Util', /2 files have that name/)
+  await refused('OrderService:x', /Type a class/)
+})
+
+test('the Debug view finds its file, and its margin adds and removes breakpoints', async () => {
+  const { worker, opened, goTo } = await mounted()
+  const text = 'package com.example.shop;\n\nclass OrderService {\n}\n'
+  const file = { root: roots[0], path: SHOP }
+  assert.equal(await worker.request('code.open', sourceId('class Gone {}')), null)
+  const found = await worker.request('code.open', sourceId(text))
+  assert.deepEqual([found?.root, found?.path, found?.breakpoints, found?.here, found?.reveal], [roots[0], SHOP, [], null, null])
+  const added = await worker.request('code.toggle', { ...file, line: 3 })
+  assert.deepEqual(added.breakpoints.map(({ line, on }) => [line, on]), [[3, true]])
+  // The Debug tab has it too, and sends the view to its line.
+  const { breakpoints } = await worker.request('debug.state')
+  await worker.request('debug.breakpoint.open', { id: breakpoints[0].id })
+  assert.equal((await worker.request('code.state', file)).reveal?.line, 3)
+  assert.deepEqual((await worker.request('code.toggle', { ...file, line: 3 })).breakpoints, [])
+  await assert.rejects(worker.request('code.toggle', { ...file, line: 99 }), /has no line 99/)
+  await assert.rejects(worker.request('code.toggle', { root: roots[0], path: '../secret.java', line: 1 }), /not a file of this worktree/)
+  await worker.request('code.edit', { ...file, line: 2 })
+  assert.equal(opened.at(-1), `edit ${roots[0]}/${SHOP}:2`)
+  goTo(1)
+  assert.equal((await worker.request('code.open', sourceId(text)))?.root, roots[1])
+})
+
+test('mutes every breakpoint without changing them, and removes them all, in one worktree', async () => {
+  const { worker, goTo } = await mounted()
+  await worker.request('debug.breakpoint.add', { text: 'OrderService:2' })
+  const [{ id }] = (await worker.request('debug.breakpoint.add', { text: 'OrderService:3' })).breakpoints
+  await worker.request('debug.breakpoint.set', { id, on: false })
+  const muted = await worker.request('debug.breakpoints.mute', { on: true })
+  assert.deepEqual([muted.muted, muted.breakpoints.map(({ on }) => on)], [true, [false, true]])
+  goTo(1)
+  assert.equal((await worker.request('debug.state')).muted, false)
+  await worker.request('debug.breakpoint.add', { text: 'OrderService:1' })
+  goTo(0)
+  assert.equal((await worker.request('debug.breakpoints.mute', { on: false })).muted, false)
+  assert.deepEqual((await worker.request('debug.breakpoints.remove')).breakpoints, [])
+  goTo(1)
+  assert.equal((await worker.request('debug.state')).breakpoints.length, 1)
+})
+
+test('a step with nothing paused only says so', async () => {
+  const { worker } = await mounted()
+  assert.equal(await worker.command('debug-step-over'), 'The debugger has nothing paused.')
 })
 
 test('connections are shared by the worktrees of a project', async () => {
