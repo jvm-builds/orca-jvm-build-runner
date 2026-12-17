@@ -13,15 +13,13 @@ export const ALL_BREAKPOINTS = 'all breakpoints'
 
 const title = (text: string, extra = ''): string => `<div class="c-debug_head"><span class="c-debug_title">${text}</span>${extra}</div>`
 
-const connectionRow = (one: Connection, { session }: DebugState, asking: string | null): string => {
-  const mine = session?.connection.id === one.id ? session : null
+const connectionRow = (one: Connection, { sessions }: DebugState, asking: string | null): string => {
+  const mine = sessions.find(({ connection }) => connection.id === one.id)
   const data = `data-id="${esc(one.id)}"`
-  const status = mine ? (mine.state === 'connecting' ? 'connecting…' : `connected · Java ${mine.java}`) : `localhost:${one.port}`
+  const status = mine ? (mine.state === 'connecting' ? 'connecting…' : `connected · Java ${mine.java}`) + (mine.from ? ` · from ${mine.from}` : '') : `localhost:${one.port}`
   const button = mine
-    ? `<button class="c-btn" data-action="debug-disconnect" title="The app goes on without the debugger">Disconnect</button>`
-    : session
-      ? ''
-      : `<button class="c-btn is-primary" data-action="debug-connect" ${data}>Connect</button>`
+    ? iconButton('stop', 'debug-disconnect', `Disconnect from ${one.name}: the app goes on without the debugger`, data)
+    : iconButton('bug', 'debug-connect', `Connect to ${one.name}`, data, 'is-connect')
   const change = mine
     ? ''
     : iconButton('edit', 'debug-connection-edit', `Edit ${one.name}`, data) +
@@ -104,12 +102,14 @@ const stackHtml = ({ frames, frame, thread }: ShownThread, all: boolean): string
 }
 
 const pausedHtml = (debug: DebugState, opened: OpenVariables, allFrames: boolean): string => {
-  const { stops, current, worktree } = debug
+  const { stops, current, sessions } = debug
   if (!stops.length) return ''
   const stop = stops.find(({ thread }) => thread === current?.thread)
   const others = stops.filter((one) => one !== stop)
+  // With one app, its name says nothing new.
+  const appOf = (one: ShownStop): string => (sessions.length > 1 ? `${one.app} · ` : '')
   const otherRow = (one: ShownStop): string =>
-    `<button class="c-debug_frame" data-action="debug-frame" data-thread="${esc(one.thread)}" data-frame="0" title="${esc(one.threadName)}">⏸ ${esc(one.place)} <span class="c-row_desc">${esc(one.threadName)}</span></button>`
+    `<button class="c-debug_frame" data-action="debug-frame" data-thread="${esc(one.thread)}" data-frame="0" title="${esc(one.threadName)}">⏸ ${esc(one.place)} <span class="c-row_desc">${esc(appOf(one) + one.threadName)}</span></button>`
   const waiting = others.length
     ? title(stop ? 'Also paused' : 'Paused', `<button class="c-link_btn" data-action="debug-resume-all">Resume all</button>`) + others.map(otherRow).join('')
     : ''
@@ -117,7 +117,7 @@ const pausedHtml = (debug: DebugState, opened: OpenVariables, allFrames: boolean
   const data = `data-thread="${esc(stop.thread)}"`
   return `
     <section class="c-debug_paused">
-      <div class="c-debug_where"><span class="c-debug_place" title="${esc(stop.threadName)}">⏸ ${esc(stop.place)}</span><span class="c-row_meta" data-since="${stop.since}"></span></div>
+      <div class="c-debug_where"><span class="c-debug_place" title="${esc(stop.threadName)}">⏸ ${esc(appOf(stop) + stop.place)}</span><span class="c-row_meta" data-since="${stop.since}"></span></div>
       <div class="c-debug_tools">
         ${toolButton('resume', 'debug-resume', `Resume (${KEY_NAMES.resume})`, data)}
         ${toolButton('stepOver', 'debug-step', `Step over: run this line (${KEY_NAMES.over})`, `${data} data-kind="over"`)}
@@ -125,7 +125,7 @@ const pausedHtml = (debug: DebugState, opened: OpenVariables, allFrames: boolean
         ${toolButton('stepOut', 'debug-step', `Step out: run to the end of this method (${KEY_NAMES.out})`, `${data} data-kind="out"`)}
         ${stop.breakpoints.length ? `<button class="c-btn" data-action="debug-skip" ${data} title="Turns this breakpoint off, and lets go every thread it paused">Turn off and resume</button>` : ''}
       </div>
-      ${current.otherCode ? `<div class="c-notice">The app runs other code than this file in <b>${esc(worktree ?? '')}</b>: lines and variables do not match. Connect from the worktree it was deployed from, or deploy this one.</div>` : ''}
+      ${current.otherCode ? `<div class="c-notice">The app runs other code than this file in <b>${esc(current.worktree)}</b>: lines and variables do not match. Connect from the worktree it was deployed from, or deploy this one.</div>` : ''}
       ${codeHtml(current)}
       ${title('Variables')}
       ${current.variables.length ? variableRows(current.variables, opened, '', 0) : '<div class="c-debug_none">None here. Code compiled without debug information has no names to show.</div>'}
@@ -146,11 +146,11 @@ const breakpointTools = ({ breakpoints, muted }: DebugState, asking: string | nu
 const WAYS = `
   <div class="c-debug_none">No breakpoints yet. Type a class to open it, then click next to a line number. Or add the line yourself, such as <code>UserService:42</code>.</div>`
 
-const elsewhereHtml = ({ elsewhere, session }: DebugState): string => {
-  if (!elsewhere || !session) return ''
-  const { worktree, breakpoints: count } = elsewhere
-  return `<div class="c-notice">You are in <b>${esc(worktree)}</b>, but the debugger is connected from <b>${esc(session.worktree)}</b>: ${
-    count === 1 ? 'its breakpoint does' : `its ${count} breakpoints do`
+const elsewhereHtml = ({ elsewhere, worktree }: DebugState): string => {
+  if (!elsewhere || !worktree) return ''
+  const { from, breakpoints: count } = elsewhere
+  return `<div class="c-notice">You are in <b>${esc(worktree)}</b>, but the debugger is connected from <b>${esc(from)}</b>: ${
+    count === 1 ? 'the breakpoint here does' : `the ${count} breakpoints here do`
   } not stop the app.<button class="c-btn c-debug_use" data-action="debug-worktree" title="The debugger stays connected, with the breakpoints and files of this worktree">Use ${esc(worktree)} instead</button></div>`
 }
 
@@ -159,22 +159,24 @@ const HELP = `
   <div class="c-debug_none">Start your app with a debug port, then connect to it here:
     <ul><li>Gradle: add <code>--debug-jvm</code> to <code>bootRun</code>, <code>run</code> or <code>test</code> (port 5005)</li>
     <li>Tomcat: <code>catalina jpda start</code> (port 8000)</li>
-    <li>Java: <code>-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=localhost:5005</code></li></ul></div>`
+    <li>Any other: <b>New connection</b> gives you the option to add</li></ul></div>`
 
 export const debugView = ({ debug, asking, connectionAt, opened, allFrames }: Pick<PanelState, 'debug' | 'asking' | 'connectionAt' | 'opened' | 'allFrames'>): string => {
   if (!debug) return ''
-  const { connections, breakpoints, muted, session, message, worktree } = debug
+  const { connections, breakpoints, muted, sessions, message, worktree } = debug
   if (!worktree) return ''
   const hit = new Set(debug.stops.flatMap((stop) => stop.breakpoints))
-  const add = session || connectionAt !== null ? '' : `<button class="c-new_btn" data-action="debug-connection-new" title="Save an app that listens for a debugger"><span class="c-new_icon">${ICONS.plus}</span>New connection</button>`
+  // An app connected from another project is not in the list of this one: its button to disconnect is needed all the same.
+  const listed = [...sessions.map(({ connection }) => connection).filter(({ id }) => !connections.some((one) => one.id === id)), ...connections]
+  const add = connectionAt !== null ? '' : `<button class="c-new_btn" data-action="debug-connection-new" title="Save an app that listens for a debugger"><span class="c-new_icon">${ICONS.plus}</span>New connection</button>`
   return `
     <div class="c-debug">
       ${message ? `<div class="c-notice">${esc(message)}</div>` : ''}
       ${elsewhereHtml(debug)}
-      ${title(session ? `Connected from ${esc(session.worktree)}` : 'Connections', add)}
-      ${(session ? [session.connection] : connections).map((one) => connectionRow(one, debug, asking) + (connectionAt === one.id ? '<div data-connection></div>' : '')).join('')}
+      ${title('Connections', add)}
+      ${listed.map((one) => connectionRow(one, debug, asking) + (connectionAt === one.id ? '<div data-connection></div>' : '')).join('')}
       ${connectionAt === '' ? '<div data-connection></div>' : ''}
-      ${!session && connections.length === 0 && connectionAt === null ? HELP : ''}
+      ${listed.length === 0 && connectionAt === null ? HELP : ''}
       ${pausedHtml(debug, opened, allFrames)}
       ${title(muted ? 'Breakpoints · muted' : 'Breakpoints', breakpointTools(debug, asking))}
       <div data-breakpoint></div>

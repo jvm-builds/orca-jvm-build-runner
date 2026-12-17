@@ -254,3 +254,16 @@ test('the before / after editor: opens under a row, closes once saved, keeps a r
   assert.equal(await refusing.saveHooks(key, hooks), 'Write the before command on one line')
   assert.equal(refusing.get().hooksAt, key)
 })
+
+test('a double click on Connect does not disconnect', async () => {
+  const { calls, request } = fakeBridge({})
+  let time = 10_000
+  const store = createStore(request, () => undefined, () => time)
+  void store.debug.connect('c1')
+  time += 200
+  await store.debug.disconnect('c1')
+  assert.deepEqual(calls.map(([name]) => name), ['debug.connect'])
+  time += 1000
+  await store.debug.disconnect('c1')
+  assert.deepEqual(calls.map(([name]) => name), ['debug.connect', 'debug.disconnect'])
+})

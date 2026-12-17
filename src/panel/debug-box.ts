@@ -1,5 +1,6 @@
 // The two forms of the Debug tab: a new breakpoint, and a connection. Like the command editor, their elements are kept and
 // moved back in after each paint of the list, so that a stop does not lose what is being typed.
+import { debugArgument } from '../core/debug'
 import { completeName, isComplete } from '../core/java-files'
 import { bareName as nameOf } from '../core/languages'
 import { esc } from './html'
@@ -20,7 +21,7 @@ const keep = (element: HTMLElement) => {
       if (!slot) return
       slot.append(element)
       focused?.focus({ preventScroll: true })
-      focused?.setSelectionRange(...selection)
+      if (focused?.type === 'text') focused.setSelectionRange(...selection)
     }
   }
 }
@@ -156,6 +157,9 @@ export const createConnectionBox = ({ save, close }: ConnectionOptions) => {
       <input class="c-editor_input" name="name" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="e.g. Tomcat" /></label>
     <label class="c-editor_field"><span class="c-editor_label">Port, on this computer</span>
       <input class="c-editor_input is-code" name="port" type="text" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" placeholder="5005" /></label>
+    <div class="c-editor_label">Start your app with this option of <code>java</code></div>
+    <div class="c-debug_start"><code></code><button class="c-btn" data-copy>Copy</button></div>
+    <label class="c-editor_check" title="For code that runs while the app starts. Nothing runs until you connect."><input type="checkbox" name="wait" /> Wait for the debugger at startup</label>
     <div class="c-editor_note is-danger" role="alert" hidden></div>
     <div class="c-editor_actions">
       <button class="c-btn is-primary" data-action="debug-connection-save" title="Enter">Save</button>
@@ -163,8 +167,23 @@ export const createConnectionBox = ({ save, close }: ConnectionOptions) => {
     </div>`
   const name = element.querySelector('[name="name"]') as HTMLInputElement
   const port = element.querySelector('[name="port"]') as HTMLInputElement
+  const wait = element.querySelector('[name="wait"]') as HTMLInputElement
+  const line = element.querySelector('.c-debug_start code') as HTMLElement
+  const copy = element.querySelector('[data-copy]') as HTMLButtonElement
   const error = element.querySelector('[role="alert"]') as HTMLElement
   let id: string | undefined
+
+  const paintLine = (): void => {
+    line.textContent = debugArgument(port.value, wait.checked)
+    copy.textContent = 'Copy'
+  }
+  element.addEventListener('input', paintLine)
+  copy.addEventListener('click', async () => {
+    // The line stays selected: where Orca lets no panel copy, the person still can.
+    getSelection()?.selectAllChildren(line)
+    const copied = document.execCommand('copy') || (await navigator.clipboard.writeText(line.textContent ?? '').then(() => true, () => false))
+    copy.textContent = copied ? 'Copied' : 'Press Ctrl+C'
+  })
 
   const showError = (text: string | null): void => {
     error.hidden = !text
@@ -188,6 +207,8 @@ export const createConnectionBox = ({ save, close }: ConnectionOptions) => {
       id = one?.id
       name.value = one?.name ?? ''
       port.value = one ? String(one.port) : ''
+      wait.checked = false
+      paintLine()
       showError(null)
     },
     start: (): void => name.focus(),

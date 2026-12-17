@@ -478,7 +478,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   orca.panels.handle('debug.connection.save', (input) => debugging(debug.saveConnection(input)))
   orca.panels.handle('debug.connection.remove', ({ id }) => debugging(debug.removeConnection(id)))
   orca.panels.handle('debug.connect', ({ id }) => debugging(debug.connect(id)))
-  orca.panels.handle('debug.disconnect', () => debugging(debug.disconnect()))
+  orca.panels.handle('debug.disconnect', ({ id }) => debugging(debug.disconnect(id)))
   orca.panels.handle('debug.worktree', () => debugging(debug.useWorktree()))
   orca.panels.handle('debug.files', async ({ text }) => ({ paths: await debug.offer(text) }))
   orca.panels.handle('debug.file.open', ({ text }) => debugging(debug.openClass(text)))

@@ -118,6 +118,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
   }
 
   let askedAt = 0
+  let connected = { id: '', at: 0 }
   let giveUp: ReturnType<typeof setTimeout> | undefined
   const ask = (asking: string | null): void => {
     clearTimeout(giveUp)
@@ -315,8 +316,15 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       if (debug) setDebug(debug)
     },
     debug: {
-      connect: (id: string) => debugging(() => request('debug.connect', { id })),
-      disconnect: () => debugging(() => request('debug.disconnect')),
+      connect: (id: string): Promise<void> => {
+        connected = { id, at: now() }
+        return debugging(() => request('debug.connect', { id }))
+      },
+      /** Its button takes the place of the one that connects: the second click of a double click is not meant for it. */
+      disconnect: async (id: string): Promise<void> => {
+        if (id === connected.id && now() - connected.at < DOUBLE_CLICK_MS) return
+        await debugging(() => request('debug.disconnect', { id }))
+      },
       useWorktree: () => debugging(() => request('debug.worktree')),
       showConnection: (connectionAt: string | null) => patch({ connectionAt }),
       saveConnection: async (connection: { id?: string; name: string; port: string }): Promise<string | null> => {

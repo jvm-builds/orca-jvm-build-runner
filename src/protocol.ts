@@ -58,7 +58,7 @@ declare module 'orca' {
     'debug.connection.remove': { input: { id: string }; output: DebugState }
     'debug.connect': { input: { id: string }; output: DebugState }
     /** The app drops its breakpoints and goes on. */
-    'debug.disconnect': { output: DebugState }
+    'debug.disconnect': { input: { id: string }; output: DebugState }
     /** Connects from the focused worktree instead: its breakpoints then stop the app, and no longer those of the other. */
     'debug.worktree': { output: DebugState }
     /** Files for what is typed so far, from the worktree's folder. */

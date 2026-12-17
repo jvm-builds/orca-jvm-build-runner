@@ -4,16 +4,16 @@ import { debugView } from './debug-view'
 
 const TOMCAT = { id: 'c1', name: 'Tomcat', port: 8000 }
 const STATE: DebugState = {
-  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], session: null, stops: [], current: null, message: null, muted: false, elsewhere: null,
+  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], sessions: [], stops: [], current: null, message: null, muted: false, elsewhere: null,
   breakpoints: [{ id: 'b1', path: 'src/com/example/OrderService.java', line: 42, type: 'com.example.OrderService', on: true, pause: 'thread' }]
 }
 const PAUSED: DebugState = {
   ...STATE,
-  session: { connection: TOMCAT, state: 'connected', worktree: 'master', java: '21' },
+  sessions: [{ connection: TOMCAT, state: 'connected', from: null, java: '21' }],
   breakpoints: [{ ...STATE.breakpoints[0], state: 'set' }],
-  stops: [{ thread: 't1', threadName: 'http-1', place: 'OrderService.total:42', since: 1, breakpoints: ['b1'] }, { thread: 't2', threadName: 'http-2', place: 'OrderService.total:42', since: 1, breakpoints: ['b1'] }],
+  stops: [{ thread: 't1', threadName: 'http-1', app: 'Tomcat', place: 'OrderService.total:42', since: 1, breakpoints: ['b1'] }, { thread: 't2', threadName: 'http-2', app: 'Tomcat', place: 'OrderService.total:42', since: 1, breakpoints: ['b1'] }],
   current: {
-    thread: 't1', frame: 0,
+    thread: 't1', worktree: 'master', frame: 0,
     frames: [{ type: 'com.example.OrderService', method: 'total', line: 42, path: 'src/com/example/OrderService.java' }, { type: 'org.library.Filter', method: 'run', line: 7, path: null }],
     variables: [{ name: 'order', type: 'com.example.Order', text: 'Order', object: { id: 'o1', tag: 'L' } }, { name: 'html', type: 'java.lang.String', text: '"<script>"' }],
     code: { line: 41, text: ['int price;', 'return price < 1;'] },
@@ -38,13 +38,29 @@ test('shows what is paused: the line, its variables and the other threads', () =
   assert.match(html, /Show 1 more/)
   assert.equal(/Filter\.run/.test(html), false)
   assert.match(view(PAUSED, { allFrames: true }), /Filter\.run:7/)
-  assert.equal(/New connection|data-action="debug-connect"/.test(html), false)
+})
+
+test('several apps can be connected: each has its button, and its name next to what it paused', () => {
+  const html = view(PAUSED)
+  assert.match(html, /New connection/)
+  assert.equal(html.match(/data-action="debug-disconnect" data-id="c1"/g)?.length, 1)
+  assert.equal(html.match(/data-action="debug-connect" data-id="c2"/g)?.length, 1)
+  assert.equal(/Tomcat · /.test(html), false)
+  const two = view({
+    ...PAUSED,
+    sessions: [...PAUSED.sessions, { connection: { id: 'c3', name: 'Orders', port: 5006 }, state: 'connected', from: 'fix', java: '21' }],
+    stops: [PAUSED.stops[0]!, { ...PAUSED.stops[1]!, app: 'Orders' }]
+  })
+  assert.equal(two.match(/data-action="debug-disconnect"/g)?.length, 2)
+  assert.match(two, /connected · Java 21 · from fix/)
+  assert.match(two, /⏸ Tomcat · OrderService\.total:42/)
+  assert.match(two, /Orders · http-2/)
 })
 
 test('says when the breakpoints of the worktree one looks at do not stop', () => {
   assert.equal(/data-action="debug-worktree"/.test(view(PAUSED)), false)
-  assert.match(view({ ...PAUSED, elsewhere: { worktree: 'fix', breakpoints: 3 } }), /connected from <b>master<\/b>: its 3 breakpoints do not[^]*Use fix instead/)
-  assert.match(view({ ...PAUSED, elsewhere: { worktree: 'fix', breakpoints: 1 } }), /its breakpoint does not/)
+  assert.match(view({ ...PAUSED, worktree: 'fix', elsewhere: { from: 'master', breakpoints: 3 } }), /connected from <b>master<\/b>: the 3 breakpoints here do not[^]*Use fix instead/)
+  assert.match(view({ ...PAUSED, worktree: 'fix', elsewhere: { from: 'master', breakpoints: 1 } }), /the breakpoint here does not/)
 })
 
 test('always shows the connected app with its Disconnect button, even in a project without that connection', () => {

@@ -5,7 +5,7 @@
 <h1 align="center">JVM Build Runner</h1>
 
 <p align="center">
-  <strong>An <a href="https://github.com/stablyai/orca">Orca</a> plugin for Gradle®, Apache Maven™ and Java projects:<br>find, run and follow every task of your builds, from the sidebar or from an agent's chat.</strong>
+  <strong>An <a href="https://github.com/stablyai/orca">Orca</a> plugin for Gradle®, Apache Maven™ and Java projects:<br>find, run and follow every task of your builds, from the sidebar or from an agent's chat,<br>and debug the app they start.</strong>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ orca plugin install jvm-builds/orca-jvm-build-runner --approve <fingerprint>
 ## 🧭 Usage
 
 1. Open a workspace (a Git worktree or folder) that contains a Gradle or Maven build.
-2. Click the **JVM Builds** icon in Orca's right sidebar.
+2. Click the **JVM Build Runner** icon in Orca's right sidebar.
 3. In the All tab, click a task (or press <kbd>Enter</kbd> on it) to run it.
 4. Gradle builds load all their tasks while you look at them: see [Loading Gradle's tasks](#loading-gradles-tasks). Maven
    builds offer **List all goals** when some of their plugins were never downloaded. Both run the build's own code: only
@@ -267,20 +267,29 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
 
 The **Debug** tab connects to a Java app that runs on this computer, stops it at a line and shows what its variables hold.
 
+![A Java file stopped at a breakpoint, next to the Debug tab with its variables and its stack](resources/debugger.png)
+
 1. Start the app with a debug port:
 
    | App | How |
    | --- | --- |
    | Gradle `bootRun`, `run`, `test` | add `--debug-jvm`: port 5005. It waits until you connect |
    | Tomcat | `catalina jpda start`: port 8000 |
-   | Any other | `java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=localhost:5005 …` |
+   | Any other | `java` with the option that **New connection** shows, for the port you type: **Copy** takes it |
 
-2. In the Debug tab, **New connection**: a name and the port. Then **Connect**.
+2. In the Debug tab, **New connection**: a name and the port. Then click its green bug to connect. The red square disconnects, and
+   the app goes on. Several apps can be connected at once: see [Several apps](#several-apps). To stop in code that runs while the
+   app starts, tick **Wait for the debugger at startup**: it changes the option to copy, and the app then waits until you connect.
 3. In the Debug tab, type the name of a class. Enter completes it, and Enter again opens its file: click next to a line number to add a
    breakpoint. When you know the line, type it too, such as `UserService:42`. For a Java file that is already open, click the pen
    (**Debug**) at the top right of its tab.
 4. When a thread gets there, the file opens in the Debug view with the line marked, and the tab shows the variables and the
    stack.
+
+The plugin only connects to this computer, as a debug port has no password. For an app elsewhere, bring its port here:
+
+- **Docker**: publish the port with `-p 127.0.0.1:5005:5005`, and in the container write `address=*:5005` in the option (`address=5005` on Java 8)
+- **A server**: `ssh -L 5005:localhost:5005 <server>`
 
 From there: resume, step over, into or out, open a variable to see what it holds, or click a line of the stack. **Turn off
 and resume** turns off the breakpoint and lets go every thread it paused, for when it stops too often.
@@ -315,9 +324,9 @@ both plugins when two of them have the same one: give them one under **Plugins**
   stays on or off as it was. What is paused stays paused. It is forgotten when Orca closes. The bin removes them all, on a second
   click.
 - Connections are shared by the worktrees of a project. Breakpoints belong to one worktree, as a line is another one on
-  another branch. The debugger stays with the worktree it was connected from. When you are in another one that has breakpoints,
-  the tab says that those do not stop, and **Use … instead** moves the debugger there without a new connection.
-  If that worktree is of another project, the connection is saved in that project too.
+  another branch. An app stays with the worktree it was connected from. When you are in another one that has breakpoints, and no
+  app is connected from there, the tab says that those do not stop, and **Use … instead** moves every connected app there without a
+  new connection. If that worktree is of another project, the connections are saved in that project too.
 - **Connect from the worktree the app was started or deployed from.** Otherwise its lines are those of other code. The tab says so
   when the file does not have the variables of the running class; a smaller difference goes unnoticed.
 - When you look at another worktree, a stop only sends a notification: Orca does not move you. Another one comes when a
@@ -325,9 +334,18 @@ both plugins when two of them have the same one: give them one under **Plugins**
 - When you disconnect, or Orca closes, the app drops the breakpoints and goes on.
 - It only reads: it never changes a value or runs code of yours. Agents have no access to it.
 
+<a id="several-apps"></a>**Several apps**, such as one that is deployed to two servers, or two that call each other:
+
+- Give each its own connection and port, and click the green bug of each. Each has its own red square.
+- You set a breakpoint once: it stops every app connected from its worktree. Its dot is full once one of them can stop there.
+- What is paused is in one list, with the name of the app. Click a line to see its variables and its stack; the steps are for
+  that thread.
+- When you step over a call to another app that has a breakpoint on the way, that app is shown first. Resume it, and you are back
+  after the call.
+
 What it cannot do: evaluate an expression, stop on a condition or an exception, change a value or reload code. Orca's
-editor has no place for a plugin's breakpoints, hence the Debug view. An app takes one debugger at a time: disconnect here to use
-your IDE's. Only Java files are found, not Kotlin ones.
+editor has no place for a plugin's breakpoints, hence the Debug view. An app takes one debugger at a time: disconnect it here
+to use your IDE's. Only Java files are found, not Kotlin ones.
 
 ### Frequent and Running: one section per worktree
 

@@ -198,7 +198,8 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-debug_row.is-off .c-debug_link { color: var(--orca-muted-foreground); }
 .c-debug_row.is-hit { background: color-mix(in srgb, #e2c08d 14%, transparent); }
 .c-debug_row .is-warning { color: #e2c08d; }
-.c-debug_row .c-btn { flex: none; height: 22px; }
+.c-debug_row > .c-row_btn { flex: none; }
+.c-row_btn.is-connect, .c-row_btn.is-connect:hover { color: #4ec9b0; }
 .c-debug_dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); opacity: .5; }
 .c-debug_dot.is-connected { background: #4ec9b0; opacity: 1; }
 .c-debug_more { display: none; align-items: center; flex: none; }
@@ -227,7 +228,10 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-debug_none { padding: 2px 12px 6px; font-size: 12px; color: var(--orca-muted-foreground); }
 .c-debug_none ul { margin: 4px 0 0; padding-left: 16px; }
 .c-debug_none code { font: 11px var(--orca-font-mono, ui-monospace, monospace); color: var(--orca-foreground); overflow-wrap: anywhere; user-select: text; }
-.c-debug_none li:last-child code { word-break: break-all; }
+/* The option of java that opens a debug port, to copy. */
+.c-debug_start { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding: 6px 6px 6px 8px; border-radius: 4px; background: var(--orca-muted); }
+.c-debug_start code { flex: 1; min-width: 0; font: 11px/1.5 var(--orca-font-mono, ui-monospace, monospace); word-break: break-all; user-select: text; }
+.c-debug_start .c-btn { flex: none; }
 .c-debug_paused { margin: 6px 0; padding: 4px 0 6px; border-block: 1px solid var(--orca-border, var(--orca-input)); }
 .c-debug_where { display: flex; align-items: baseline; gap: 8px; padding: 4px 12px; }
 .c-debug_place { flex: 1; min-width: 0; font-weight: 600; color: #e2c08d; overflow-wrap: anywhere; }

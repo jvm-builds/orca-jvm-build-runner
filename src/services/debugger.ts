@@ -33,20 +33,30 @@ const AROUND = 2
 
 type KeptConnection = Connection & { project: string }
 type KeptBreakpoint = SavedBreakpoint & { root: string }
+/** An app the debugger is connected to. Several can be: parts of one project often run in several servers. */
 type Session = {
+  /** Tells its threads and objects from those of the other apps, whose ids can be the same. */
+  key: string
   connection: Connection
   worktree: Worktree
   /** Unset while it connects. */
   jvm?: DebugSession
   live: Map<string, { breakpoint: Breakpoint; state: BreakpointState }>
-  /** `ids`: the breakpoints that paused it, kept while they are muted or changed. */
-  stops: Map<string, { stop: Stop; ids: string[]; since: number; frames: Frame[]; shown: ShownFrame[]; reminder: ReturnType<typeof setTimeout> }>
-  current: ShownThread | null
-  /** The thread that was told to step: the next stop of another one does not take its place. */
-  stepping: string | null
-  /** The file whose Debug view told it to: the person sees it already. */
-  seenIn: string | null
 }
+type Connected = Session & { jvm: DebugSession }
+type Paused = {
+  from: Connected
+  stop: Stop
+  /** The breakpoints that paused it, kept while they are muted or changed. */
+  ids: string[]
+  since: number
+  frames: Frame[]
+  shown: ShownFrame[]
+  reminder: ReturnType<typeof setTimeout>
+}
+
+const isConnected = (one: Session): one is Connected => one.jvm !== undefined
+const threadOf = ({ key }: Session, thread: string): string => `${key}:${thread}`
 
 const keyOf = (root: string, path: string): string => `${root}/${path}`
 
@@ -90,15 +100,28 @@ export type Debugger = ReturnType<typeof createDebugger>
 export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFile, openCode, notify, changed }: Sources) => {
   const connections = createCell<KeptConnection[]>(orca, 'debugConnections', asConnections)
   const breakpoints = createCell<KeptBreakpoint[]>(orca, 'breakpoints', asBreakpoints)
-  let session: Session | null = null
+  const sessions = new Set<Session>()
+  /** The paused threads of every app, by `threadOf`. */
+  const stops = new Map<string, Paused>()
+  /** What the person looks at: one thread, of any app. */
+  let current: ShownThread | null = null
+  /** The thread that was told to step: the next stop of another one of its app does not take its place. */
+  let stepping: string | null = null
+  /** The file whose Debug view told it to: the person sees it already. */
+  let seenIn: string | null = null
   let message: string | null = null
   /** Worktrees whose breakpoints are all muted. Not saved: one would wonder later why nothing stops. */
   const muted = new Set<string>()
 
   const failed = (what: string) => (error: unknown) => orca.log(`debugger: ${what} failed: ${String(error)}`)
 
-  /** Whose breakpoints are shown: the connected worktree stays while the person looks at another. */
-  const worktreeNow = async (): Promise<Worktree | null> => session?.worktree ?? (await workspaces.place()).current
+  const connectedFrom = (root: string): Connected[] => [...sessions].filter(isConnected).filter(({ worktree }) => worktree.path === root)
+  const namesOfWorktrees = (): string => [...new Set([...sessions].map(({ worktree }) => worktree.name))].join(' and ')
+  const sessionOf = (connection: string): Session | undefined => [...sessions].find((one) => one.connection.id === connection)
+
+  const focused = (): Promise<Worktree | null> => workspaces.place().then((place) => place.current, () => null)
+  /** Whose breakpoints and connections are shown: where the person is, else where an app is connected from. */
+  const worktreeNow = async (): Promise<Worktree | null> => (await focused()) ?? [...sessions][0]?.worktree ?? null
 
   const here = async (): Promise<Worktree> => {
     const worktree = await worktreeNow()
@@ -106,44 +129,40 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     return worktree
   }
 
-  const shownBreakpoint = ({ root: _root, ...one }: KeptBreakpoint): ShownBreakpoint => {
-    const live = session?.live.get(one.id)
-    return live ? { ...one, state: live.state } : one
+  /** In several apps, the best it does in one of them: often only one has the class. */
+  const stateOf = (id: string): BreakpointState | undefined => {
+    const states = [...sessions].flatMap(({ live }) => live.get(id)?.state ?? [])
+    return (['set', 'no-code', 'waiting'] as const).find((state) => states.includes(state))
   }
-
-  const elsewhere = async (all: readonly KeptBreakpoint[]): Promise<DebugState['elsewhere']> => {
-    if (!session) return null
-    const current = await workspaces.place().then((place) => place.current, () => null)
-    if (!current || !session || current.path === session.worktree.path) return null
-    const count = all.filter(({ root, on }) => root === current.path && on).length
-    return count ? { worktree: current.name, breakpoints: count } : null
+  const shownBreakpoint = ({ root: _root, ...one }: KeptBreakpoint): ShownBreakpoint => {
+    const live = stateOf(one.id)
+    return live ? { ...one, state: live } : one
   }
 
   const state = async (): Promise<DebugState> => {
-    const worktree = await worktreeNow().catch(() => null)
+    const worktree = await worktreeNow()
     const [allConnections, allBreakpoints] = await Promise.all([connections.get(), breakpoints.get()])
-    const other = await elsewhere(allBreakpoints)
+    const mine = allBreakpoints.filter(({ root }) => root === worktree?.path)
+    const on = mine.filter((one) => one.on).length
+    const isElsewhere = sessions.size > 0 && ![...sessions].some((one) => one.worktree.path === worktree?.path)
     return {
       worktree: worktree?.name ?? null,
       connections: allConnections.filter(({ project }) => project === worktree?.project).map(({ id, name, port }) => ({ id, name, port })),
-      breakpoints: allBreakpoints
-        .filter(({ root }) => root === worktree?.path)
-        .map(shownBreakpoint),
+      breakpoints: mine.map(shownBreakpoint),
       muted: muted.has(worktree?.path ?? ''),
-      session: session && {
-        connection: session.connection, state: session.jvm ? 'connected' : 'connecting', worktree: session.worktree.name, java: session.jvm?.version ?? null
-      },
-      elsewhere: other,
-      stops: [...(session?.stops.values() ?? [])].map(({ stop, ids, since, shown }) => ({
-        thread: stop.thread, threadName: stop.threadName, place: shown[0] ? frameText(shown[0]) : '', since, breakpoints: ids
+      sessions: [...sessions].map(({ connection, jvm, worktree: from }) => ({
+        connection, state: jvm ? 'connected' : 'connecting', from: from.path === worktree?.path ? null : from.name, java: jvm?.version ?? null
       })),
-      current: session?.current ?? null,
+      elsewhere: isElsewhere && on ? { from: namesOfWorktrees(), breakpoints: on } : null,
+      stops: [...stops].map(([thread, { from, stop, ids, since, shown }]) => ({
+        thread, threadName: stop.threadName, app: from.connection.name, place: shown[0] ? frameText(shown[0]) : '', since, breakpoints: ids
+      })),
+      current,
       message
     }
   }
 
-  const idsOf = (stop: Stop): string[] =>
-    [...(session?.live ?? [])].filter(([, { breakpoint }]) => stop.breakpoints.includes(breakpoint)).map(([id]) => id)
+  const idsOf = ({ live }: Session, stop: Stop): string[] => [...live].filter(([, { breakpoint }]) => stop.breakpoints.includes(breakpoint)).map(([id]) => id)
 
   /** Where the Debug views were last sent: the one of that file goes there. */
   let aimed: { key: string; line: number; id: number } | null = null
@@ -195,45 +214,50 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     return line > lines.length ? null : { line: first, text: lines.slice(first - 1, line + AROUND) }
   }
 
+  /** An object is asked for again later: its id then says in which app it is. */
+  const withApp = ({ key }: Session, list: readonly Variable[]): Variable[] =>
+    list.map((one) => (one.object ? { ...one, object: { ...one.object, id: `${key}:${one.object.id}` } } : one))
+
   /** Shows a line of the stack of a paused thread, and opens its file when the person asked, or looks at that worktree. */
-  const show = async (from: Session, thread: string, frame: number, open: boolean): Promise<void> => {
-    const paused = from.stops.get(thread)
+  const show = async (thread: string, frame: number, open: boolean): Promise<void> => {
+    const paused = stops.get(thread)
     const at = paused?.shown[frame]
-    if (!paused || !at || !from.jvm) return
-    const [variables, names] = await Promise.all([from.jvm.variables(thread, paused.frames[frame]!), from.jvm.namesIn(paused.frames[frame]!)])
-    const text = at.path ? files.read(from.worktree.path, at.path) : null
+    if (!paused || !at) return
+    const { from, stop } = paused
+    const [variables, names] = await Promise.all([from.jvm.variables(stop.thread, paused.frames[frame]!), from.jvm.namesIn(paused.frames[frame]!)])
+    const { path: root, name: worktree } = from.worktree
+    const text = at.path ? files.read(root, at.path) : null
     // It went on while its variables were read.
-    if (session !== from || from.stops.get(thread) !== paused) return
-    from.current = { thread, frames: paused.shown, frame, variables, code: codeOf(from, at), otherCode: text !== null && isOtherCode(text, at.method, names) }
+    if (stops.get(thread) !== paused) return
+    current = {
+      thread, worktree, frames: paused.shown, frame, variables: withApp(from, variables), code: codeOf(from, at), otherCode: text !== null && isOtherCode(text, at.method, names)
+    }
     if (!at.path || !at.line) return
-    const { path: root } = from.worktree
-    if (open && from.seenIn !== keyOf(root, at.path)) void goTo(root, at.path, at.line).catch(failed('opening a file'))
+    if (open && seenIn !== keyOf(root, at.path)) void goTo(root, at.path, at.line).catch(failed('opening a file'))
     else aim(root, at.path, at.line)
   }
 
-  const isLookedAt = async ({ worktree }: Session): Promise<boolean> => {
-    const { current } = await workspaces.place()
-    return current?.path === worktree.path
-  }
+  const isLookedAt = async ({ worktree }: Session): Promise<boolean> => (await focused())?.path === worktree.path
 
-  const onStop = async (from: Session, stop: Stop): Promise<void> => {
-    const ids = idsOf(stop)
-    const frames = await from.jvm!.framesOf(stop.thread)
+  const onStop = async (from: Connected, stop: Stop): Promise<void> => {
+    const ids = idsOf(from, stop)
+    const frames = await from.jvm.framesOf(stop.thread)
     const shown = await shownFrames(from.worktree.path, frames)
-    if (session !== from) return
+    if (!sessions.has(from)) return
+    const thread = threadOf(from, stop.thread)
     const place = shown[0] ? frameText(shown[0]) : stop.threadName
-    const reminder = setTimeout(() => {
-      if (session === from) void notify(`⏸ ${place}`, `Still paused in ${from.connection.name}`).catch(failed('a notification'))
-    }, LONG_MS)
-    clearTimeout(from.stops.get(stop.thread)?.reminder)
-    from.stops.set(stop.thread, { stop, ids, since: Date.now(), frames, shown, reminder })
-    const mine = from.stepping === stop.thread
-    if (mine || (!from.current && !from.stepping)) {
-      const looked = await isLookedAt(from).catch(() => false)
-      await show(from, stop.thread, 0, looked)
-      if (mine && from.stepping === stop.thread) {
-        from.stepping = null
-        from.seenIn = null
+    const reminder = setTimeout(() => void notify(`⏸ ${place}`, `Still paused in ${from.connection.name}`).catch(failed('a notification')), LONG_MS)
+    clearTimeout(stops.get(thread)?.reminder)
+    stops.set(thread, { from, stop, ids, since: Date.now(), frames, shown, reminder })
+    const mine = stepping === thread
+    // A step over a call to another app only ends once that one answers: its stop is shown meanwhile.
+    const isFree = !stepping?.startsWith(threadOf(from, ''))
+    if (mine || (!current && isFree)) {
+      const looked = await isLookedAt(from)
+      await show(thread, 0, looked)
+      if (mine && stepping === thread) {
+        stepping = null
+        seenIn = null
       }
       if (!looked && !mine) await notify(`⏸ ${place}`, `Paused in ${from.connection.name}`).catch(failed('a notification'))
     }
@@ -241,28 +265,38 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
   }
 
   /** A thread goes on: what it showed is no longer true. */
-  const left = (from: Session, thread: string): void => {
-    clearTimeout(from.stops.get(thread)?.reminder)
-    from.stops.delete(thread)
-    if (from.current?.thread === thread) from.current = null
+  const left = (thread: string): void => {
+    clearTimeout(stops.get(thread)?.reminder)
+    stops.delete(thread)
+    if (current?.thread === thread) current = null
+  }
+
+  const letGo = async (threads: readonly string[]): Promise<void> => {
+    for (const thread of threads) {
+      const paused = stops.get(thread)
+      if (!paused) continue
+      left(thread)
+      await paused.from.jvm.resume(paused.stop.thread)
+    }
+    await showNext()
   }
 
   /** After a resume, the next paused thread takes its place. */
-  const showNext = async (from: Session): Promise<void> => {
-    const [next] = from.stops.keys()
-    if (next && !from.current && !from.stepping) await show(from, next, 0, true)
+  const showNext = async (): Promise<void> => {
+    const [next] = stops
+    if (next && !current && !stepping) await show(next[0], 0, await isLookedAt(next[1].from))
   }
 
-  const connected = (): Session & { jvm: DebugSession } => {
-    if (!session?.jvm) throw new Error('The debugger is not connected.')
-    return session as Session & { jvm: DebugSession }
-  }
-
-  const drop = (from: Session, reason: string | null): void => {
-    for (const { reminder } of from.stops.values()) clearTimeout(reminder)
-    if (session !== from) return
-    session = null
+  /** The app goes on without the debugger. Answers whether it was still connected. */
+  const drop = (from: Session, reason: string | null): boolean => {
+    if (!sessions.delete(from)) return false
+    for (const [thread, paused] of [...stops]) if (paused.from === from) left(thread)
+    if (stepping?.startsWith(threadOf(from, ''))) {
+      stepping = null
+      seenIn = null
+    }
     message = reason
+    return true
   }
 
   /** The connection as a project has it: it is added there when none has its port. */
@@ -275,7 +309,7 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
   // --- Breakpoints
 
-  const setLive = async (from: Session & { jvm: DebugSession }, list: readonly SavedBreakpoint[]): Promise<void> => {
+  const setLive = async (from: Connected, list: readonly SavedBreakpoint[]): Promise<void> => {
     if (muted.has(from.worktree.path)) return
     const added = list.filter(({ id }) => !from.live.has(id)).map(({ id, type, line, pause }) => ({ id, breakpoint: { type, line, pause } satisfies Breakpoint }))
     for (const { id, breakpoint } of added) from.live.set(id, { breakpoint, state: 'waiting' })
@@ -287,22 +321,23 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     })
   }
 
-  const unsetLive = async (id: string): Promise<void> => {
-    const one = session?.live.get(id)
+  const unsetIn = async (from: Session, id: string): Promise<void> => {
+    const one = from.live.get(id)
     if (!one) return
-    session?.live.delete(id)
-    await session?.jvm?.removeBreakpoint(one.breakpoint)
+    from.live.delete(id)
+    await from.jvm?.removeBreakpoint(one.breakpoint)
   }
+  const unsetLive = async (id: string): Promise<void> => void (await Promise.all([...sessions].map((from) => unsetIn(from, id))))
 
   const setBreakpoint = async (id: string, change: Partial<Pick<SavedBreakpoint, 'on' | 'pause'>>): Promise<void> => {
     const now = (await breakpoints.update((list) => list.map((one) => (one.id === id ? { ...one, ...change } : one)))).find((one) => one.id === id)
-    if (!now || session?.worktree.path !== now.root) return
+    if (!now) return
     await unsetLive(id)
-    if (now.on && session?.jvm) await setLive(connected(), [now])
+    if (now.on) await Promise.all(connectedFrom(now.root).map((from) => setLive(from, [now])))
   }
 
   /** The breakpoints of a worktree that should stop it. */
-  const setAllLive = async (from: Session & { jvm: DebugSession }): Promise<void> =>
+  const setAllLive = async (from: Connected): Promise<void> =>
     setLive(from, (await breakpoints.get()).filter((one) => one.root === from.worktree.path && one.on))
 
   const addAt = async (root: string, path: string, line: number): Promise<void> => {
@@ -313,7 +348,7 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     if (same) return setBreakpoint(same.id, { on: true })
     const added: KeptBreakpoint = { id: crypto.randomUUID(), root, path, line, type: classOf(path, source), on: true, pause: 'thread' }
     await breakpoints.update((list) => [...list, added])
-    if (session?.jvm && session.worktree.path === root) await setLive(connected(), [added])
+    await Promise.all(connectedFrom(root).map((from) => setLive(from, [added])))
   }
 
   /** The one file that a typed name means. */
@@ -329,7 +364,7 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
   /** One that is deleted cannot be turned off any more. */
   const forget = async (id: string): Promise<void> => {
-    for (const paused of session?.stops.values() ?? []) paused.ids = paused.ids.filter((one) => one !== id)
+    for (const paused of stops.values()) paused.ids = paused.ids.filter((one) => one !== id)
     await unsetLive(id)
   }
 
@@ -347,19 +382,19 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
   const codeState = async (root: string, path: string): Promise<CodeState> => {
     const key = keyOf(root, path)
-    const current = session?.worktree.path === root ? session.current : null
-    const frame = current?.frames[current.frame]
+    const mine = current && stops.get(current.thread)?.from.worktree.path === root ? current : null
+    const frame = mine?.frames[mine.frame]
     const isHere = frame?.path === path
     return {
       root,
       path,
       breakpoints: (await breakpoints.get()).filter((one) => one.root === root && one.path === path).map(shownBreakpoint),
       muted: muted.has(root),
-      thread: current?.thread ?? null,
+      thread: mine?.thread ?? null,
       here: isHere ? frame.line : null,
-      top: current?.frame === 0,
-      otherCode: isHere && current!.otherCode,
-      connectedFrom: session && session.worktree.path !== root ? session.worktree.name : null,
+      top: mine?.frame === 0,
+      otherCode: isHere && mine!.otherCode,
+      connectedFrom: sessions.size && ![...sessions].some(({ worktree }) => worktree.path === root) ? namesOfWorktrees() : null,
       reveal: aimed?.key === key ? { line: aimed.line, id: aimed.id } : null
     }
   }
@@ -371,9 +406,9 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
     /** The file a Debug view shows, in the worktree the person looks at. */
     openedCode: async (id: SourceId): Promise<CodeState | null> => {
-      const { current } = await workspaces.place()
-      if (!current) return null
-      const root = current.path
+      const worktree = await focused()
+      if (!worktree) return null
+      const root = worktree.path
       const start = `${root}/`
       const opened = aimed?.key.startsWith(start) ? aimed.key.slice(start.length) : null
       const find = async (fresh: boolean): Promise<string | null> => findSource(await files.list(root, fresh), id, (path) => files.read(root, path), opened)
@@ -385,9 +420,10 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
       const { path: root } = await here()
       if (on) muted.add(root)
       else muted.delete(root)
-      if (session?.worktree.path !== root || !session.jvm) return
-      if (on) for (const id of [...session.live.keys()]) await unsetLive(id)
-      else await setAllLive(connected())
+      for (const from of connectedFrom(root)) {
+        if (on) for (const id of [...from.live.keys()]) await unsetIn(from, id)
+        else await setAllLive(from)
+      }
     },
     removeBreakpoints: async (): Promise<void> => {
       const { path: root } = await here()
@@ -399,80 +435,84 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     saveConnection: async ({ id, name, port }: { id?: string; name: string; port: string }): Promise<void> => {
       const clean = cleanConnection({ name, port })
       const { project } = await here()
-      if (id && session?.connection.id === id) throw new Error('Disconnect first.')
+      if (id && sessionOf(id)) throw new Error('Disconnect first.')
       await connections.update((list) =>
         id ? list.map((one) => (one.id === id ? { ...one, ...clean } : one)) : [...list, { id: crypto.randomUUID(), project, ...clean }]
       )
     },
     removeConnection: async (id: string): Promise<void> => {
-      if (session?.connection.id === id) throw new Error('Disconnect first.')
+      if (sessionOf(id)) throw new Error('Disconnect first.')
       await connections.update((list) => list.filter((one) => one.id !== id))
     },
 
+    /** The apps that are connected already stay so. */
     connect: async (id: string): Promise<void> => {
-      if (session) return
       const worktree = await here()
       const connection = (await connections.get()).find((one) => one.id === id)
-      if (!connection || session) return
+      if (!connection || sessionOf(id)) return
       const { name, port } = connection
-      const mine: Session = { connection: { id, name, port }, worktree, live: new Map(), stops: new Map(), current: null, stepping: null, seenIn: null }
-      session = mine
+      const same = [...sessions].find((one) => one.connection.port === port)
+      // An app takes one debugger at a time.
+      if (same) throw new Error(`${same.connection.name} has the same port, and is connected already.`)
+      const mine: Session = { key: crypto.randomUUID().slice(0, 8), connection: { id, name, port }, worktree, live: new Map() }
+      sessions.add(mine)
       message = null
       changed()
       try {
         const jvm = await attach(port, {
-          onStop: (stop) => void onStop(mine, stop).catch(failed('showing a stop')),
+          onStop: (stop) => void (isConnected(mine) && onStop(mine, stop).catch(failed('showing a stop'))),
           onBreakpoint: (breakpoint, now) => {
             for (const one of mine.live.values()) if (one.breakpoint === breakpoint) one.state = now
             changed()
           },
           onClose: (reason) => {
-            if (session !== mine) return
-            drop(mine, `Disconnected from ${name}: ${reason}.`)
-            changed()
+            if (!drop(mine, `Disconnected from ${mine.connection.name}: ${reason}.`)) return
+            void showNext().catch(failed('showing a stop')).then(changed)
           },
           log: (text) => orca.log(text)
         })
         // Disconnected while it connected.
-        if (session !== mine) return void (await jvm.detach())
+        if (!sessions.has(mine)) return void (await jvm.detach())
         mine.jvm = jvm
         // The files are listed before something stops: the first stop then shows at once.
-        void files.list(worktree.path, true).catch(failed('listing the Java files'))
-        await setAllLive(mine as Session & { jvm: DebugSession })
+        void files.list(mine.worktree.path, true).catch(failed('listing the Java files'))
+        if (isConnected(mine)) await setAllLive(mine)
         jvm.start()
       } catch (error) {
         await mine.jvm?.detach()
-        drop(mine, null)
+        // Disconnected while it connected: nobody waits for it.
+        if (!drop(mine, null)) return
         changed()
         throw new Error(`Could not connect to ${name}: ${(error as Error).message}.`)
       }
     },
-    disconnect: async (): Promise<void> => {
-      const from = session
+    disconnect: async (id: string): Promise<void> => {
+      const from = sessionOf(id)
       if (!from) return
       drop(from, null)
       await from.jvm?.detach()
+      await showNext()
     },
 
-    /** Goes on from the worktree the person looks at. What is paused stays paused, and is shown with the files of that one. */
+    /** Every app goes on from the worktree the person looks at. What is paused stays paused, and is shown with the files of that one. */
     useWorktree: async (): Promise<void> => {
-      const from = connected()
-      const { current } = await workspaces.place()
-      if (!current || current.path === from.worktree.path) return
-      for (const id of [...from.live.keys()]) await unsetLive(id)
-      // Another project has connections of its own: without this one, the person could not connect from there again.
-      if (current.project !== from.worktree.project) from.connection = await connectionIn(current.project, from.connection)
-      from.worktree = current
-      from.seenIn = null
-      await setAllLive(from)
-      for (const paused of from.stops.values()) {
-        // Its breakpoint is one of the other worktree.
-        paused.ids = []
-        paused.shown = await shownFrames(current.path, paused.frames)
+      const worktree = await focused()
+      if (!worktree) return
+      seenIn = null
+      for (const from of [...sessions].filter((one) => one.worktree.path !== worktree.path)) {
+        for (const id of [...from.live.keys()]) await unsetIn(from, id)
+        // Another project has connections of its own: without this one, the person could not connect from there again.
+        if (worktree.project !== from.worktree.project) from.connection = await connectionIn(worktree.project, from.connection)
+        from.worktree = worktree
+        if (isConnected(from)) await setAllLive(from)
+        for (const paused of stops.values()) {
+          if (paused.from !== from) continue
+          // Its breakpoint is one of the other worktree.
+          paused.ids = []
+          paused.shown = await shownFrames(worktree.path, paused.frames)
+        }
       }
-      const at = from.current
-      from.current = null
-      if (at) await show(from, at.thread, at.frame, true)
+      if (current) await show(current.thread, current.frame, true)
     },
 
     /** The files a typed name can mean. */
@@ -502,60 +542,53 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     },
 
     select: async (thread: string, frame: number): Promise<void> => {
-      const from = connected()
-      from.stepping = null
-      from.seenIn = null
-      await show(from, thread, frame, true)
+      stepping = null
+      seenIn = null
+      await show(thread, frame, true)
     },
-    children: async (object: ObjectRef): Promise<Variable[]> => connected().jvm.children(object),
-    /** Lets one thread go on, or all that are paused. */
+    children: async ({ id, tag }: ObjectRef): Promise<Variable[]> => {
+      const from = [...sessions].filter(isConnected).find(({ key }) => id.startsWith(`${key}:`))
+      if (!from) throw new Error('The debugger is not connected.')
+      return withApp(from, await from.jvm.children({ id: id.slice(from.key.length + 1), tag }))
+    },
+    /** Lets one thread go on, or all that are paused, in every app. */
     resume: async (thread: string | null): Promise<void> => {
-      const from = connected()
-      from.stepping = null
-      from.seenIn = null
-      for (const one of thread ? [thread] : [...from.stops.keys()]) {
-        left(from, one)
-        await from.jvm.resume(one)
-      }
-      await showNext(from)
+      stepping = null
+      seenIn = null
+      await letGo(thread ? [thread] : [...stops.keys()])
     },
-    step: async (thread: string, kind: StepKind, seenIn?: { root: string; path: string }): Promise<void> => {
-      const from = connected()
-      if (!from.stops.has(thread)) return
-      left(from, thread)
-      from.stepping = thread
-      from.seenIn = seenIn ? keyOf(seenIn.root, seenIn.path) : null
+    step: async (thread: string, kind: StepKind, seen?: { root: string; path: string }): Promise<void> => {
+      const paused = stops.get(thread)
+      if (!paused) return
+      left(thread)
+      stepping = thread
+      seenIn = seen ? keyOf(seen.root, seen.path) : null
       try {
-        await from.jvm.step(thread, kind)
+        await paused.from.jvm.step(paused.stop.thread, kind)
       } catch (error) {
-        from.stepping = null
-        from.seenIn = null
+        stepping = null
+        seenIn = null
         throw error
       }
-      for (const until = Date.now() + STEP_MS; from.stepping === thread && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 5))
+      for (const until = Date.now() + STEP_MS; stepping === thread && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 5))
     },
     /** The thread the person looks at: what the plugin's commands act on. */
-    currentThread: (): string | null => session?.current?.thread ?? null,
+    currentThread: (): string | null => current?.thread ?? null,
     /** Turns off the breakpoints that paused a thread, and lets go every thread they paused. */
     skip: async (thread: string): Promise<void> => {
-      const from = connected()
-      const paused = from.stops.get(thread)
+      const paused = stops.get(thread)
       if (!paused) return
       const { ids } = paused
-      const threads = [...from.stops].filter(([one, each]) => one === thread || each.ids.some((id) => ids.includes(id))).map(([one]) => one)
+      const threads = [...stops].filter(([one, each]) => one === thread || each.ids.some((id) => ids.includes(id))).map(([one]) => one)
       for (const id of ids) await setBreakpoint(id, { on: false })
-      for (const one of threads) {
-        left(from, one)
-        await from.jvm.resume(one)
-      }
-      await showNext(from)
+      await letGo(threads)
     },
 
-    /** The app goes on without its debugger. */
+    /** The apps go on without their debugger. */
     close: async (): Promise<void> => {
-      const from = session
-      if (from) drop(from, null)
-      await Promise.all([from?.jvm?.detach(), connections.flush(), breakpoints.flush()])
+      const all = [...sessions]
+      for (const from of all) drop(from, null)
+      await Promise.all([...all.map((from) => from.jvm?.detach()), connections.flush(), breakpoints.flush()])
     }
   }
 }

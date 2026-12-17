@@ -141,7 +141,8 @@ test('says why it cannot connect, and stays ready for another try', async () => 
   web.close()
   web.closeAllConnections()
   await assert.rejects(worker.request('debug.connect', { id }), /Could not connect to Web: nothing listens on port/)
-  assert.equal((await worker.request('debug.state')).session, null)
-  await assert.rejects(worker.request('debug.resume', { thread: null }), /not connected/)
+  assert.equal((await worker.request('debug.state')).sessions.length, 0)
+  // Nothing is paused: nothing to resume, and nothing to say.
+  assert.equal((await worker.request('debug.resume', { thread: null })).current, null)
   rmSync(CACHE, { recursive: true, force: true })
 })

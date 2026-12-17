@@ -32,12 +32,14 @@ export type ShownBreakpoint = SavedBreakpoint & { state?: BreakpointState }
 /** A line of the stack. `path` when the file is in the worktree. */
 export type ShownFrame = { type: string; method: string; line: number | null; path: string | null }
 
-/** A thread that is paused. */
-export type ShownStop = { thread: string; threadName: string; place: string; since: number; breakpoints: string[] }
+/** `thread`: one of all the connected apps. `app`: the name of its connection. */
+export type ShownStop = { thread: string; threadName: string; app: string; place: string; since: number; breakpoints: string[] }
 
 /** What the person looks at. */
 export type ShownThread = {
   thread: string
+  /** Where its app was connected from: its files are read there. */
+  worktree: string
   frames: ShownFrame[]
   /** The chosen line of the stack. */
   frame: number
@@ -48,18 +50,20 @@ export type ShownThread = {
   otherCode: boolean
 }
 
-export type DebugSessionInfo = { connection: Connection; state: 'connecting' | 'connected'; worktree: string; java: string | null }
+/** `from`: the worktree it was connected from, when the person is in another one. */
+export type DebugSessionInfo = { connection: Connection; state: 'connecting' | 'connected'; from: string | null; java: string | null }
 
 export type DebugState = {
-  /** Whose breakpoints these are: the connected worktree, else the focused one. */
+  /** Whose breakpoints and connections these are: the one the person is in. */
   worktree: string | null
   connections: Connection[]
   breakpoints: ShownBreakpoint[]
   /** No breakpoint stops anything, whether it is on or off. Forgotten when Orca closes. */
   muted: boolean
-  session: DebugSessionInfo | null
-  /** The focused worktree, when the debugger is connected from another one and it has breakpoints that are on: those do not stop. */
-  elsewhere: { worktree: string; breakpoints: number } | null
+  /** The connected apps. */
+  sessions: DebugSessionInfo[]
+  /** When every app was connected from other worktrees, and this one has breakpoints that are on: those do not stop. */
+  elsewhere: { from: string; breakpoints: number } | null
   stops: ShownStop[]
   current: ShownThread | null
   /** Why the last session ended, or could not start. */
@@ -97,11 +101,23 @@ export const breakpointText = ({ path, line }: Pick<SavedBreakpoint, 'path' | 'l
   `${bareName(path)}:${line}`
 
 const MAX_NAME = 80
+/** The one most tools take. */
+const DEFAULT_PORT = 5005
+
+/** Null when it is no port. */
+const portOf = (typed: string | number): number | null => {
+  const number = Number(String(typed).trim().replace(/^localhost:|^127\.0\.0\.1:/, ''))
+  return Number.isInteger(number) && number >= 1 && number <= 65_535 ? number : null
+}
+
+/** What `java` needs to listen for a debugger, on this computer only. Every version since Java 5 reads it. `wait`: nothing runs before one connects. */
+export const debugArgument = (port: string, wait: boolean): string =>
+  `-agentlib:jdwp=transport=dt_socket,server=y,suspend=${wait ? 'y' : 'n'},address=localhost:${portOf(port) ?? DEFAULT_PORT}`
 
 /** A connection as it is saved. Throws what is wrong with it. */
 export const cleanConnection = ({ name, port }: { name: string; port: string | number }): Omit<Connection, 'id'> => {
-  const number = Number(String(port).trim().replace(/^localhost:|^127\.0\.0\.1:/, ''))
-  if (!Number.isInteger(number) || number < 1 || number > 65_535) throw new Error('The port is a number from 1 to 65535, such as 5005.')
+  const number = portOf(port)
+  if (number === null) throw new Error('The port is a number from 1 to 65535, such as 5005.')
   return { name: name.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME) || `Port ${number}`, port: number }
 }
 

@@ -29,7 +29,7 @@ All three checks must pass before a change is done.
 - **Run**: one task or command started from the panel or by an agent, in its own terminal.
 - **Debug tab**: the one of the panel. **Debug view**: a file with its breakpoints, in an editor tab. **Muted**: no breakpoint stops
   anything, whether it is on or off.
-- **Connection**: an app that listens for a debugger on this computer, by its port. A **stop** is a thread that a breakpoint or a
+- **Connection**: an app that listens for a debugger on this computer, by its port. Several can be connected at once. A **stop** is a thread that a breakpoint or a
   step paused.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
   worktrees share them.

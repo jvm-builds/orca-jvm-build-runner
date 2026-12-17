@@ -200,7 +200,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 const threadOf = (el: HTMLElement): string => el.dataset.thread ?? ''
 Object.assign(actions, {
   'debug-connect': (el) => store.debug.connect(el.dataset.id ?? ''),
-  'debug-disconnect': () => store.debug.disconnect(),
+  'debug-disconnect': (el) => store.debug.disconnect(el.dataset.id ?? ''),
   'debug-connection-new': () => {
     connectionBox.open()
     store.debug.showConnection('')

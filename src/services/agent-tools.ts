@@ -261,7 +261,7 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
 
   const stopRun = async (run: RunEntry): Promise<ToolAnswer> => {
     const name = `"${nameOf(run)}"`
-    if (!run.agent) return refuse(`${name} was not stopped: the person started it. Ask them to stop it, with ■ in the JVM Builds panel.`)
+    if (!run.agent) return refuse(`${name} was not stopped: the person started it. Ask them to stop it, with ■ in the JVM Build Runner panel.`)
     if (isFinished(run)) return { text: `Nothing to stop: ${reportOf(run, Date.now())}` }
     await stop(run)
     return { text: `${name} was stopped, and its terminal closed.` }
