@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands and scripts of your own, let your agents run them from their chat, see how every run ended, and debug a running Java app.",
   "cover": {
     "path": "resources/cover.png",
@@ -13,6 +13,18 @@
       "path": "resources/screenshot.png",
       "alt": "The All, Frequent and Running tabs side by side",
       "caption": "Your scripts and builds, the frequent tasks by worktree, and what you and your agents run. A robot marks theirs.",
+      "theme": "dark"
+    },
+    {
+      "path": "resources/screenshot-light.png",
+      "alt": "The All, Frequent and Running tabs side by side, in a light theme",
+      "caption": "The same in a light theme: the panel follows Orca's.",
+      "theme": "light"
+    },
+    {
+      "path": "resources/screenshot-idea.png",
+      "alt": "The All, Frequent and Running tabs with the palette IDEA",
+      "caption": "With General: Palette set to IDEA: grey and blue, near IntelliJ's.",
       "theme": "dark"
     },
     {
@@ -262,6 +274,15 @@
         "default": 5,
         "minimum": 0,
         "maximum": 20
+      },
+      {
+        "key": "palette",
+        "title": "General: Palette",
+        "description": "The panel's colours. Orca: those of Orca's theme. IDEA: grey and blue, near those of IntelliJ IDEA, in light and dark themes.",
+        "type": "string",
+        "default": "orca",
+        "enum": ["orca", "idea"],
+        "enumLabels": ["Orca", "IDEA"]
       }
     ]
   },

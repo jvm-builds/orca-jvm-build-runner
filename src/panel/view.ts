@@ -25,6 +25,9 @@ const tooltip = (project: ScriptProject, script: ScriptInfo, progress: string | 
   return lines.filter(Boolean).join('\n')
 }
 
+/** What a row shows once it ran: running, then how it ended. Before that, what it is. */
+const stateIcon = (outcome: ReturnType<typeof outcomeOf>): string => (outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause)
+
 type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; asking: string | null; hooks?: Hooks; hooksAt: string | null }
 
 const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: RowOptions): string => {
@@ -51,7 +54,7 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
   const around = (!run || finished) && project.tool !== 'shell' ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
   const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
-  const icon = !run ? ICONS.play : outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause
+  const icon = run ? stateIcon(outcome) : saved || project.tool === 'shell' ? ICONS.terminal : ICONS.task
   return `
     <div class="c-row${state}${deleting ? ' is-asking' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script, progress, hooks))}">
@@ -103,6 +106,7 @@ const groupedRows = (state: PanelState, project: ScriptProject, marks: Marks, sc
         <section class="c-group c-tasks${open ? ' is-open' : ''}">
           <div class="c-group_head" role="button" tabindex="0" data-action="group" data-group="${esc(id)}" aria-expanded="${open}">
             <span class="c-group_chev">${ICONS.chevron}</span>
+            <span class="c-group_icon is-folder">${ICONS.folder}</span>
             <span class="c-group_name">${esc(name)}</span>
             <span class="c-group_desc"></span>
             <span class="c-group_count">${tasks.length}</span>

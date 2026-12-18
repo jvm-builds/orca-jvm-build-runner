@@ -15,6 +15,10 @@
 
 ![The All, Frequent and Running tabs side by side](resources/screenshot.png)
 
+With **General: Palette** set to `IDEA`:
+
+![The same tabs with the palette IDEA](resources/screenshot-idea.png)
+
 ## ✨ Features
 
 - 🌳 **Every build of the workspace**, Gradle and Maven alike, as a build → module → task tree, with Gradle's tasks in
@@ -28,7 +32,8 @@
   on success or every time
 - 🐞 **Debugger**: connect to a running Java app, stop it at a line and look at its variables, without leaving Orca: see
   [Debugging](#debugging)
-- ✅ **Every run followed to its end**: ✓, ✗ with the exit code, or stopped, with how long it took
+- ✅ **Every run followed to its end**: its name green while it runs and once it passed, red once it failed, with ✓, ✗ and
+  the exit code, or stopped, and how long it took
 - 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run tasks, and those you pinned ⭐
@@ -69,6 +74,13 @@ orca plugin install jvm-builds/orca-jvm-build-runner --approve <fingerprint>
 5. Or ask an agent: "run the tests of orders". See [Agent mode](#agent-mode).
 
 On this page, a *task* is also a phase or a goal of Maven.
+
+The panel looks like the Gradle and Maven tool windows of IntelliJ IDEA, in Orca's theme colours, light or dark, or in
+colours near IntelliJ's with **General: Palette** set to `IDEA`. A task
+shows a gear, a command or script of your own `>_`, and Gradle's task groups a folder. Once a task runs, its name turns
+green, and its icon shows how it goes: ❚❚ while it runs (a spinner in Frequent and Running, where an idle row shows its
+tool), then ✓ and green when it passed, ✗ and red when it failed, or ■ when it was stopped. It stays so until you close
+its terminal, also when Orca restarts.
 
 Hover a row for its actions:
 
@@ -404,6 +416,7 @@ deletes its logs after 14.
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for builds (0 = root only, max 4) | `2` |
 | General: Frequently run count | Most used tasks in each section of the Frequent tab, pinned ones excluded (max 20) | `5` |
+| General: Palette | The panel's colours: `Orca`, those of Orca's theme, or `IDEA`, grey and blue near those of IntelliJ IDEA. Both have a light and a dark version, which follow Orca's | `Orca` |
 
 Extra arguments are quoted for your shell: only values with spaces need quotes, as in `"-Dnote=two words"`.
 
@@ -605,7 +618,9 @@ src/
     view.ts               code and breakpoints → HTML (pure, escaped)
     main.ts               clicks in the margin, the menu, keys and scrolling
   panel/
-    index.html, panel.css markup and styles (Orca theme variables)
+    index.html, panel.css markup and styles: Orca's theme variables or the IDEA palette, and the plugin's own colours for
+                          a state, one set for light themes and one for dark
+    palette.ts            the setting General: Palette
     view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups
     sections-view.ts      the Frequent and Running tabs
     times-view.ts         the line with the build times

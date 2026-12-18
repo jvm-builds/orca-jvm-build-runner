@@ -10,7 +10,7 @@ import { ICONS, TOOL_ICONS } from './icons'
 const leadOf = (row: SectionRow, run: RunEntry | undefined): string => {
   const outcome = run && outcomeOf(run)
   if (run && !outcome) return '<span class="c-spinner"></span>'
-  return outcome === 'success' ? ICONS.check : outcome === 'failure' ? ICONS.cross : TOOL_ICONS[row.tool]
+  return outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : TOOL_ICONS[row.tool]
 }
 
 /** main.ts keeps the time of elements with data-since going. */

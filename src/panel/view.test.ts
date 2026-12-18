@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { RunEntry, RunnerState, ScanResult, SectionRow } from '../core/types'
 import type { PanelState } from './store'
+import { ICONS } from './icons'
 import { groupId, tasksNodeId } from './store'
 import { filterProjects, groupTools, renderBody, renderTabs, taskGroups } from './view'
 
@@ -331,6 +332,18 @@ test('saved commands are on top of their build, even a closed one, with their ow
   assert.ok(!html.includes('data-script="deployToStaging"'), 'the build itself is closed')
   assert.ok(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, query: 'reset' })).includes('Reset &lt;DB&gt;'))
   assert.ok(!renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING })).includes('My commands'))
+})
+
+test('a row shows what it is until it runs, then how its run goes; task groups are folders', () => {
+  const icon = (html: string, name: string): string => html.match(new RegExp(`c-row_icon">(<svg(?:(?!</svg>)[\\s\\S])*</svg>)</span>\\s*<span class="c-row_name">${name}<`))?.[1] ?? ''
+  const html = renderBody(state())
+  assert.equal(icon(html, 'lint'), ICONS.task)
+  assert.equal(icon(html, 'dev'), ICONS.pause)
+  assert.match(html, /c-group_icon is-folder">[\s\S]*?<\/span>\s*<span class="c-group_name">serve</)
+  assert.equal(icon(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING })), 'Reset &lt;DB&gt;'), ICONS.terminal)
+  const ended = (exitCode: number): string => icon(renderBody(state({ runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, exitCode }] } })), 'dev')
+  assert.equal(ended(0), ICONS.check)
+  assert.equal(ended(1), ICONS.cross)
 })
 
 test('deleting a saved command waits for a second click and says so in words', () => {

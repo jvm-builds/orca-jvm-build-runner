@@ -9,6 +9,7 @@ import { createBreakpointBox, createConnectionBox } from './debug-box'
 import { createHooksBox } from './hooks-box'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
+import { paletteOf } from './palette'
 import { groupTools, renderBody, renderTabs } from './view'
 
 const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -316,4 +317,12 @@ orca.on('workspace.changed', (event) => {
   context = next
   refreshSoon()
 })
-orca.settings.onDidChange(() => refreshSoon())
+// The palette only repaints: the list stays as it is.
+const readPalette = (): void => {
+  orca.settings.get('palette').then(
+    (value) => (document.documentElement.dataset.palette = paletteOf(value)),
+    () => undefined
+  )
+}
+readPalette()
+orca.settings.onDidChange(({ key }) => (key === 'palette' ? readPalette() : refreshSoon()))
