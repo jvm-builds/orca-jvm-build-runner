@@ -1,35 +1,36 @@
-/* Styled from Orca's theme variables so light/dark themes follow automatically. Orca gives no colour for a state:
-   these are the plugin's own, one set per theme, from the class Orca puts on <html>. */
+/* Styled from Orca's theme variables so light/dark themes follow automatically. Orca gives no colour for a state: with the
+   palette Orca, these are the plugin's own, the same in light and dark themes. */
 :root {
-  color-scheme: dark;
   --p-background: var(--orca-background); --p-foreground: var(--orca-foreground); --p-muted: var(--orca-muted);
   --p-muted-foreground: var(--orca-muted-foreground); --p-accent: var(--orca-accent); --p-accent-foreground: var(--orca-accent-foreground);
   --p-border: var(--orca-border); --p-input: var(--orca-input); --p-ring: var(--orca-ring); --p-primary: var(--orca-primary);
   --p-primary-foreground: var(--orca-primary-foreground); --p-destructive: var(--orca-destructive);
   --p-tab: var(--p-background); --p-tab-foreground: var(--p-foreground);
-  --c-ok: #5fb865; --c-ok-ink: #0c1f0e; --c-fail: #f0706a; --c-warn: #e2c08d; --c-warn-ink: #2b2110;
-  --c-again: #dcdcaa; --c-hook: #c586c0; --c-var: #9cdcfe; --c-icon: color-mix(in srgb, var(--p-foreground) 62%, transparent);
+  --c-ok: #4ec9b0; --c-ok-ink: #0b1f1b; --c-fail: #f14c4c; --c-warn: #e2c08d; --c-warn-ink: #2b2110; --c-pause: #00d1d1;
+  --c-again: #dcdcaa; --c-hook: #c586c0; --c-var: #9cdcfe; --c-icon: currentColor;
 }
-html.light {
-  color-scheme: light;
-  --c-ok: #1f7a34; --c-ok-ink: #ffffff; --c-fail: #c9302c; --c-warn: #8a5a00; --c-warn-ink: #ffffff;
-  --c-again: #8a6d00; --c-hook: #8a3f88; --c-var: #0f5a8a;
-}
-/* The palette "IDEA" (setting General: Palette): colours of the plugin's own, near those of IntelliJ IDEA's New UI. */
+/* The palette "IDEA" (setting General: Palette): colours of the plugin's own, near those of IntelliJ IDEA's New UI, one set
+   for dark themes and one for light. */
 html[data-palette="idea"] {
+  color-scheme: dark;
   --p-background: #2b2d30; --p-foreground: #dfe1e5; --p-muted: #393b40; --p-muted-foreground: #9a9da3;
   --p-accent: #393b40; --p-accent-foreground: #ffffff; --p-border: #1e1f22; --p-input: #4e5157; --p-ring: #3574f0;
   --p-primary: #3574f0; --p-primary-foreground: #ffffff; --p-destructive: #db5c5c;
   --p-tab: #2e436e; --p-tab-foreground: #ffffff;
-  --c-badge: #3574f0; --c-badge-ink: #ffffff;
+  --c-badge: #3574f0; --c-badge-ink: #ffffff; --c-ok: #5fb865; --c-ok-ink: #0c1f0e; --c-fail: #f0706a; --c-pause: var(--c-ok);
+  --c-icon: color-mix(in srgb, var(--p-foreground) 62%, transparent);
 }
 html.light[data-palette="idea"] {
+  color-scheme: light;
   --p-background: #f7f8fa; --p-foreground: #1e1f22; --p-muted: #ebecf0; --p-muted-foreground: #6c707e;
   --p-accent: #dfe1e5; --p-accent-foreground: #000000; --p-border: #dfe1e5; --p-input: #c9ccd6; --p-ring: #3574f0;
   --p-primary: #3574f0; --p-primary-foreground: #ffffff; --p-destructive: #e55353;
   --p-tab: #d4e2ff; --p-tab-foreground: #000000;
+  --c-ok: #1f7a34; --c-ok-ink: #ffffff; --c-fail: #c9302c; --c-warn: #8a5a00; --c-warn-ink: #ffffff;
+  --c-again: #8a6d00; --c-hook: #8a3f88; --c-var: #0f5a8a;
 }
 .i-ok { color: var(--c-ok); }
+.i-pause { color: var(--c-pause); }
 .i-fail { color: var(--c-fail); }
 .i-again { color: var(--c-again); }
 * { box-sizing: border-box; }

@@ -416,7 +416,7 @@ deletes its logs after 14.
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for builds (0 = root only, max 4) | `2` |
 | General: Frequently run count | Most used tasks in each section of the Frequent tab, pinned ones excluded (max 20) | `5` |
-| General: Palette | The panel's colours: `Orca`, those of Orca's theme, or `IDEA`, grey and blue near those of IntelliJ IDEA. Both have a light and a dark version, which follow Orca's | `Orca` |
+| General: Palette | The panel's colours: `Orca`, those of Orca's theme, or `IDEA`, grey and blue near those of IntelliJ IDEA, with a light and a dark version that follow Orca's | `Orca` |
 
 Extra arguments are quoted for your shell: only values with spaces need quotes, as in `"-Dnote=two words"`.
 
@@ -552,6 +552,9 @@ orca plugin validate . --json
 
 Orca reloads the plugin on every save; code edits do not need a new approval.
 
+After a change to the panel's look, redraw the pictures of `resources/` with `sh scripts/pictures/make.sh` (Git Bash on
+Windows). It needs Node and Edge, Chrome or Chromium, and draws them with the plugin's own views and sample data.
+
 ```text
 orca-plugin.json          manifest: panel, status bar item, settings, agents' MCP server, capabilities
 src/
@@ -618,8 +621,8 @@ src/
     view.ts               code and breakpoints → HTML (pure, escaped)
     main.ts               clicks in the margin, the menu, keys and scrolling
   panel/
-    index.html, panel.css markup and styles: Orca's theme variables or the IDEA palette, and the plugin's own colours for
-                          a state, one set for light themes and one for dark
+    index.html, panel.css markup and styles: Orca's theme variables and the plugin's own colours for a state, or the IDEA
+                          palette, one set for light themes and one for dark
     palette.ts            the setting General: Palette
     view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups
     sections-view.ts      the Frequent and Running tabs
@@ -633,6 +636,11 @@ src/
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
   fixtures/               sample builds and helpers for the tests
+scripts/pictures/         draws the pictures of resources/
+  make.sh                 bundles the scripts below, opens their pages in a headless browser, saves the PNGs
+  cover.ts                the cover of the plugin page
+  screenshots.ts          the README's three tabs: dark, light and the IDEA palette
+  debugger.ts             a Debug view and the Debug tab, stopped at a breakpoint
 ```
 
 ## 🙏 Where it comes from

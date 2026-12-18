@@ -4,7 +4,7 @@ import type { RunTool } from '../core/types'
 export const ICONS = {
   /** Run, running, stop and again: their colour comes from panel.css (i-*), so it follows a light or dark theme. */
   play: '<svg class="i-ok" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2v12l10-6L4 2z"/></svg>',
-  pause: '<svg class="i-ok" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/></svg>',
+  pause: '<svg class="i-pause" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/></svg>',
   stop: '<svg class="i-fail" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
   reload: '<svg class="i-again" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M13 8A5 5 0 1 1 8 3"/><path fill="currentColor" d="M8 0l3 3-3 3V0z"/></svg>',
   /** Lucide-style outline icons drawn in the theme colour (currentColor). */
