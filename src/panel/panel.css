@@ -218,6 +218,8 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--p-ring); }
 /* Commands before or after a task: a mark next to its name, and the button that edits them, lit when there are some. */
 .c-row_agent { display: inline-flex; flex: none; width: 14px; height: 14px; margin-left: 4px; color: var(--p-muted-foreground); }
 .c-row_agent svg { width: 100%; height: 100%; }
+.c-row_debug { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: 4px; color: var(--p-muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; }
+.c-row_debug svg { width: 12px; height: 12px; }
 .c-row_hooks { display: inline-flex; flex: none; width: 14px; height: 14px; margin-left: 4px; color: var(--c-hook); }
 .c-row_hooks svg { width: 100%; height: 100%; }
 .c-row_btn.is-set { color: var(--c-hook); }
@@ -237,9 +239,13 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--p-ring); }
 .c-debug_row.is-hit { background: color-mix(in srgb, var(--c-warn) 14%, transparent); }
 .c-debug_row .is-warning { color: var(--c-warn); }
 .c-debug_row > .c-row_btn { flex: none; }
-.c-row_btn.is-connect, .c-row_btn.is-connect:hover { color: var(--c-ok); }
+/* Green as ▶, in every palette: both start something. */
+.c-row_btn.is-connect, .c-row_btn.is-connect:hover, .c-row_btn.is-debug, .c-row_btn.is-debug:hover { color: var(--c-ok); }
 .c-debug_dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--p-muted-foreground); opacity: .5; }
 .c-debug_dot.is-connected { background: var(--c-ok); opacity: 1; }
+.c-debug_dot.is-waiting { background: var(--c-ok); opacity: 1; animation: c-debug-wait 1.2s ease-in-out infinite alternate; }
+@keyframes c-debug-wait { from { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .c-debug_dot.is-waiting { animation: none; } }
 .c-debug_more { display: none; align-items: center; flex: none; }
 .c-debug_row:hover .c-debug_more, .c-debug_row:focus-within .c-debug_more, .c-debug_row.is-asking .c-debug_more { display: flex; }
 /* A breakpoint: full when it is set, a ring while it cannot stop, grey when it is off. */

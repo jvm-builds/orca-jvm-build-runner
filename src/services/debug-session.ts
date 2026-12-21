@@ -17,7 +17,7 @@ import {
   type Value
 } from '../core/jdwp'
 import { decimalText, type BreakpointState, type ObjectRef, type Variable } from '../core/debug'
-import { connectJdwp, type Jdwp } from './jdwp-connection'
+import type { Jdwp, JdwpListeners } from './jdwp-connection'
 
 /** `type` is the class of the file, `com.example.Shop`: its nested classes are looked at too. */
 export type Breakpoint = { type: string; line: number; pause: 'thread' | 'all' }
@@ -77,7 +77,8 @@ const once = <T>(read: (key: string) => Promise<T>): ((key: string) => Promise<T
 export type DebugSession = Awaited<ReturnType<typeof attach>>
 
 /** Nothing the app sends is looked at before `start`: an app that waits for its debugger waits until then. */
-export const attach = async (port: number, { onStop, onBreakpoint, onClose, log }: Listeners) => {
+/** `open`: starts the protocol with the JVM, whichever side connected (services/jdwp-connection.ts). */
+export const attach = async (open: (listeners: JdwpListeners) => Promise<Jdwp>, { onStop, onBreakpoint, onClose, log }: Listeners) => {
   const placed = new Map<Breakpoint, Placed>()
   /** How each paused thread was paused: every pause has to be undone the way it was made. */
   const paused = new Map<Id, number[]>()
@@ -85,7 +86,7 @@ export const attach = async (port: number, { onStop, onBreakpoint, onClose, log 
   let start: () => void = () => undefined
   let handled: Promise<void> = new Promise((resolve) => (start = resolve))
 
-  const jdwp: Jdwp = await connectJdwp(port, {
+  const jdwp: Jdwp = await open({
     // One at a time, in their order.
     onEvents: (set) => {
       handled = handled.then(() => handle(set)).catch((error) => log(`debugger: ${String(error)}`))

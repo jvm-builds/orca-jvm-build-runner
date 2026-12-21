@@ -31,6 +31,8 @@ All three checks must pass before a change is done.
   anything, whether it is on or off.
 - **Connection**: an app that listens for a debugger on this computer, by its port. Several can be connected at once. A **stop** is a thread that a breakpoint or a
   step paused.
+- **In debug**: a run started with the bug. The debugger listens on a free port, and each JVM of the run connects to it, as
+  an app of its own.
 - **Pin**: keeps a task in the Frequent tab. Pins, run counts and saved commands belong to the project, so all its
   worktrees share them.
 
@@ -63,7 +65,8 @@ Ask before changing one of these.
 - Ctrl+C and closed terminals are silent: no notification. The commands before and after a task have notifications of
   their own, and so does the after command that follows Ctrl+C.
 - A task started in another worktree does not move Orca there.
-- **The debugger only reads**, connects only to this computer, and agents have no access to it yet. Nothing resumes by itself,
+- **The debugger only reads**, connects and listens only on this computer, and agents have no access to it yet. Agents
+  start nothing in debug. Nothing resumes by itself,
   and a stop never moves Orca to another worktree. Disconnecting always lets the app go on.
 - **No command comes with a key.** Orca turns off every command of two plugins that have the same one. The person gives them
   keys.

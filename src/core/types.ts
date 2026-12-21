@@ -128,6 +128,8 @@ export type RunEntry = ScriptRef & {
   afterAt?: number
   /** The exit code of the after command, once it ran. */
   afterCode?: number
+  /** Started in debug: the port the debugger listens on for its JVMs. 0 until it listens. */
+  debug?: number
   /** The command, without the part that saves its exit code. */
   command: string
   startedAt: number

@@ -1,6 +1,7 @@
 // Runs src/worker.ts's activate(orca) over a mock host.
 import { createHash } from 'node:crypto'
 import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import type { JsonValue } from 'orca'
@@ -931,6 +932,111 @@ test('run options: variables in the terminal, JVM options through the init scrip
   const saved = await worker.request('hooks.save', { key: row.key, ...options, before: 'x', after: 'y' })
   assert.deepEqual(saved.hooks.find((one) => one.key === row.key), { key: row.key, before: '', after: '', always: false, env: options.env, profiles: 'dev' })
   assert.deepEqual(worker.refusals, [])
+})
+
+/** Big-endian ints and JDWP strings, as a JVM writes them. */
+const jdwpInts = (...values: number[]): Uint8Array => {
+  const bytes = new Uint8Array(values.length * 4)
+  values.forEach((value, at) => new DataView(bytes.buffer).setUint32(at * 4, value))
+  return bytes
+}
+const jdwpString = (text: string): Uint8Array => {
+  const utf8 = new TextEncoder().encode(text)
+  const bytes = new Uint8Array(4 + utf8.length)
+  bytes.set(jdwpInts(utf8.length))
+  bytes.set(utf8, 4)
+  return bytes
+}
+const joined = (...parts: Uint8Array[]): Uint8Array => {
+  const bytes = new Uint8Array(parts.reduce((sum, one) => sum + one.length, 0))
+  parts.reduce((at, one) => (bytes.set(one, at), at + one.length), 0)
+  return bytes
+}
+
+/** A JVM started with server=n: it connects to the debugger, and answers the handshake and what it is asked first. */
+const fakeJvm = (port: number) => {
+  const socket = connect({ host: '127.0.0.1', port })
+  let buffer: Uint8Array = new Uint8Array(0)
+  let greeted = false
+  socket.on('data', (chunk) => {
+    buffer = joined(buffer, chunk)
+    if (!greeted) {
+      if (buffer.length < 14) return
+      buffer = buffer.subarray(14)
+      greeted = true
+      socket.write('JDWP-Handshake')
+    }
+    while (buffer.length >= 11) {
+      const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+      const length = view.getUint32(0)
+      if (buffer.length < length) return
+      const [set, command] = [buffer[9], buffer[10]]
+      const id = view.getUint32(4)
+      buffer = buffer.subarray(length)
+      // idSizes, then version: its description, JDWP's version, then the JVM's.
+      const data = set === 1 && command === 7 ? jdwpInts(8, 8, 8, 8, 8) : set === 1 && command === 1 ? joined(jdwpString('Fake'), jdwpInts(17, 0), jdwpString('21'), jdwpString('Fake VM')) : new Uint8Array(0)
+      const reply = joined(jdwpInts(11 + data.length, id), new Uint8Array([0x80, 0, 0]), data)
+      socket.write(reply)
+    }
+  })
+  return socket
+}
+
+test('debug: the debugger listens before the task starts, each of its JVMs connects to it, and ⟳ keeps its port', async () => {
+  const host = workspaceHost('local')
+  const worker = await scanned(host)
+  await assert.rejects(worker.request('script.run', { ...INPUT, tool: 'shell', target: { buildId: `shell:${ROOT}`, module: '' }, debug: true }), /cannot be started in debug/)
+  const { runs } = await worker.request('script.run', { ...INPUT, debug: true })
+  const [{ id, key, debug: port }] = runs
+  assert.ok(port && port > 1024)
+  const init = `${CACHE}/gradle/run-options.gradle`
+  assert.deepEqual(plainCommands(host), [
+    `export JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=localhost:${port}"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${init}`
+  ])
+  assert.equal(runs[0].command, `cd ${SHOP} && ./gradlew :app:build`)
+  assert.deepEqual((await worker.request('debug.state')).listening, [{ run: id, name: ':app:build', port, apps: 0 }], 'a task of a module says which')
+
+  // Two JVMs of the task, such as the tests of two modules: each is an app of its own.
+  const jvms = [fakeJvm(port), fakeJvm(port)]
+  const ended = () => jvms.forEach((jvm) => jvm.destroy())
+  for (let i = 0; i < 100 && (await worker.request('debug.state')).sessions.filter((one) => one.state === 'connected').length < 2; i++) await sleep(20)
+  const state = await worker.request('debug.state').finally(ended)
+  assert.deepEqual(state.sessions.map(({ connection }) => connection.name).sort(), [':app:build', ':app:build (2)'])
+  assert.deepEqual(state.sessions.map(({ state: now, java }) => [now, java]), [['connected', '21'], ['connected', '21']])
+  assert.equal(state.listening[0].apps, 2)
+  for (let i = 0; i < 100 && (await worker.request('debug.state')).sessions.length; i++) await sleep(20)
+
+  // ⟳ starts it in debug again, on the same port.
+  await worker.request('script.restart', { key })
+  const [again] = (await worker.request('runner.state')).runs
+  assert.notEqual(again.id, id)
+  assert.equal(again.debug, port)
+  assert.match(plainCommands(host).at(-1)!, new RegExp(`address=localhost:${port}"`))
+  assert.deepEqual((await worker.request('debug.state')).listening.map((one) => one.run), [again.id])
+
+  // It succeeded, and no JVM connected: the person is told why.
+  endRun(host, 0)
+  await worker.request('runner.state')
+  await sleep(50)
+  assert.deepEqual(notices(host).filter((title) => title.startsWith('🐞')), ['🐞 :app:build'])
+  const after = await worker.request('debug.state')
+  assert.deepEqual(after.listening, [])
+  assert.match(after.message ?? '', /:app:build ended, and started no Java app to debug/)
+
+  // ▶ runs it as before, without the debugger.
+  await worker.request('script.run', INPUT)
+  assert.equal(plainCommands(host).at(-1), `cd ${SHOP} && ./gradlew :app:build`)
+  assert.equal((await worker.request('runner.state')).runs[0].debug, undefined)
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('debug: a task in debug that is stopped lets its port go, and says nothing', async () => {
+  const host = workspaceHost('local')
+  const worker = await scanned(host)
+  const { runs } = await worker.request('script.run', { ...INPUT, debug: true })
+  await worker.request('script.stop', { key: runs[0].key })
+  assert.deepEqual((await worker.request('debug.state')).listening, [])
+  assert.deepEqual(notices(host), [])
 })
 
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))

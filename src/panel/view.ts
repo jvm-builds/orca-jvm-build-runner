@@ -6,7 +6,7 @@ import { hooksText, type Hooks } from '../core/hooks'
 import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
 import type { BuildInfo, RunEntry, ScriptInfo, RunTool, ScriptProject, Tool } from '../core/types'
-import { agentMark, askButton, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
+import { agentMark, askButton, debugMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
 import { debugView } from './debug-view'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
@@ -38,11 +38,15 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
   const label = `${name} (${project.name})`
   const outcome = run ? outcomeOf(run) : null
   const finished = outcome !== null
+  const inDebug = run?.debug ? ' in debug' : ''
+  // A script's JVMs are not started by Gradle or Maven: nothing can give them the debug option.
+  const debugButton = project.tool !== 'shell' && (!run || finished) ? iconButton('bug', 'debug-run', `Debug ${label}`, data, 'is-debug') : ''
   const runControls = run
     ? iconButton('terminal', 'focus', `Focus terminal: ${label}`, data) +
-      iconButton('reload', 'restart', finished ? `Run ${label} again` : `Restart ${label}`, data) +
+      iconButton('reload', 'restart', finished ? `Run ${label} again${inDebug}` : `Restart ${label}${inDebug}`, data) +
+      debugButton +
       (finished ? '' : iconButton('stop', 'stop', `Stop ${label}`, data))
-    : iconButton('play', 'run', `Run ${label}`, data)
+    : iconButton('play', 'run', `Run ${label}`, data) + debugButton
   const pinButton = iconButton('star', 'pin', pinned ? `Unpin ${label}` : `Pin ${label}`, `${data} data-pinned="${pinned}"`, pinned ? 'is-pinned' : '')
   const deleting = saved !== undefined && asking === saved.id
   // Not while it runs: a narrow sidebar has no room for six buttons.
@@ -58,7 +62,7 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
     <div class="c-row${state}${deleting ? ' is-asking' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script, progress, hooks))}">
       <span class="c-row_icon">${icon}</span>
-      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${hooksMark(hooks)}
+      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${run && !finished ? debugMark(run) : ''}${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? describe(script, project.tool))}</span>
       ${run && finished ? `<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
       <span class="c-row_actions">${runControls}${ofCommand}${around}${pinButton}</span>

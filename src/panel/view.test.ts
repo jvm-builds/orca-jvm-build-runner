@@ -426,6 +426,26 @@ test('a run that an agent started is marked in every tab', () => {
   }
 })
 
+test('Gradle and Maven rows have a bug that starts them in debug; a run in debug shows its port, and ⟳ says it stays so', () => {
+  const html = renderBody(state())
+  assert.match(html, /class="c-row_btn is-debug" data-action="debug-run"[^>]*aria-label="Debug lint \(repo\)"/, 'green as ▶')
+  assert.ok(!html.includes('Debug dev (:web)'), 'not while it runs')
+  const inDebug: RunnerState = { ...runner, runs: runner.runs.map((run) => ({ ...run, debug: 51234 })) }
+  for (const tab of ['all', 'frequent', 'running'] as const) {
+    const shown = renderBody(state({ tab, runner: inDebug }))
+    assert.match(shown, /title="Started in debug: its JVMs connect to the debugger on port 51234"/, tab)
+    assert.match(shown, /aria-label="Restart (dev \(:web\)|:web:dev in fix\/login) in debug"/, tab)
+    assert.ok(!renderBody(state({ tab })).includes('Started in debug'), tab)
+  }
+  // Once it ended, the bug starts it again in debug, and the mark is gone.
+  const ended: RunnerState = { ...inDebug, runs: inDebug.runs.map((run) => ({ ...run, finishedAt: 2, exitCode: 0 })) }
+  const done = renderBody(state({ runner: ended }))
+  assert.match(done, /aria-label="Debug dev \(:web\)"/)
+  assert.match(done, /Run dev \(:web\) again in debug/)
+  assert.ok(!done.includes('Started in debug'))
+  assert.match(renderBody(state({ tab: 'frequent' })), /aria-label="Debug lint in fix\/login"/)
+})
+
 test('scripts stand above the builds, with run options of their own', () => {
   const id = 'shell:/repo'
   const saved = { id: 'abcdefgh1', name: 'Start <DB>', line: 'db up && db seed' }
@@ -436,6 +456,7 @@ test('scripts stand above the builds, with run options of their own', () => {
   assert.match(html, /Run Start &lt;DB&gt; \(My scripts\)/)
   assert.match(html, /c-row_desc">db up &amp;&amp; db seed</)
   assert.ok(html.includes('title="Run options of Start &lt;DB&gt; (My scripts)…"'))
+  assert.ok(!html.includes('Debug Start'), 'a script cannot start in debug')
   // A search only shows those it matches.
   assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'lint' }).includes('My scripts'))
   assert.ok(withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'seed' }).includes('My scripts'))

@@ -3,6 +3,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   cleanConnection,
+  type DebugListener,
   frameText,
   type BreakpointState,
   type CodeState,
@@ -22,6 +23,7 @@ import type { Worktree } from '../core/worktrees'
 import { createCell } from './cell'
 import { attach, type Breakpoint, type DebugSession, type Frame, type Stop } from './debug-session'
 import type { JavaFiles } from './java-files'
+import { connectJdwp, listenJdwp, type IncomingJvm, type JdwpServer } from './jdwp-connection'
 import type { Workspaces } from './workspace'
 
 /** A thread paused for this long is pointed out: someone may be waiting for the app. */
@@ -44,6 +46,8 @@ type Session = {
   live: Map<string, { breakpoint: Breakpoint; state: BreakpointState }>
 }
 type Connected = Session & { jvm: DebugSession }
+/** A run started in debug: its JVMs connect to the debugger, each as an app of its own. */
+type Listener = { name: string; worktree: Worktree; server: JdwpServer; joined: number }
 type Paused = {
   from: Connected
   stop: Stop
@@ -101,6 +105,8 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
   const connections = createCell<KeptConnection[]>(orca, 'debugConnections', asConnections)
   const breakpoints = createCell<KeptBreakpoint[]>(orca, 'breakpoints', asBreakpoints)
   const sessions = new Set<Session>()
+  /** By the id of their run. */
+  const listeners = new Map<string, Listener>()
   /** The paused threads of every app, by `threadOf`. */
   const stops = new Map<string, Paused>()
   /** What the person looks at: one thread, of any app. */
@@ -154,6 +160,9 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
         connection, state: jvm ? 'connected' : 'connecting', from: from.path === worktree?.path ? null : from.name, java: jvm?.version ?? null
       })),
       elsewhere: isElsewhere && on ? { from: namesOfWorktrees(), breakpoints: on } : null,
+      listening: [...listeners].map(([run, { name, server }]): DebugListener => ({
+        run, name, port: server.port, apps: [...sessions].filter(({ connection }) => connection.id.startsWith(`${run}:`)).length
+      })),
       stops: [...stops].map(([thread, { from, stop, ids, since, shown }]) => ({
         thread, threadName: stop.threadName, app: from.connection.name, place: shown[0] ? frameText(shown[0]) : '', since, breakpoints: ids
       })),
@@ -399,10 +408,93 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     }
   }
 
+  /** Connects to an app, sets its breakpoints, then lets it run. */
+  const adopt = async (connection: Connection, worktree: Worktree, open: IncomingJvm): Promise<void> => {
+    const mine: Session = { key: crypto.randomUUID().slice(0, 8), connection, worktree, live: new Map() }
+    sessions.add(mine)
+    message = null
+    changed()
+    try {
+      const jvm = await attach(open, {
+        onStop: (stop) => void (isConnected(mine) && onStop(mine, stop).catch(failed('showing a stop'))),
+        onBreakpoint: (breakpoint, now) => {
+          for (const one of mine.live.values()) if (one.breakpoint === breakpoint) one.state = now
+          changed()
+        },
+        onClose: (reason) => {
+          if (!drop(mine, `Disconnected from ${mine.connection.name}: ${reason}.`)) return
+          void showNext().catch(failed('showing a stop')).then(changed)
+        },
+        log: (text) => orca.log(text)
+      })
+      // Disconnected while it connected.
+      if (!sessions.has(mine)) return void (await jvm.detach())
+      mine.jvm = jvm
+      // The files are listed before something stops: the first stop then shows at once.
+      void files.list(mine.worktree.path, true).catch(failed('listing the Java files'))
+      if (isConnected(mine)) await setAllLive(mine)
+      jvm.start()
+    } catch (error) {
+      await mine.jvm?.detach()
+      // Disconnected while it connected: nobody waits for it.
+      if (!drop(mine, null)) return
+      changed()
+      throw new Error(`Could not connect to ${connection.name}: ${(error as Error).message}.`)
+    }
+  }
+
+  /** A JVM of a run connected: it is an app of its own, named after the run, the second one "(2)" and so on. */
+  const joined = (run: string, listener: Listener, open: IncomingJvm): void => {
+    const nth = ++listener.joined
+    const connection = { id: `${run}:${nth}`, name: nth === 1 ? listener.name : `${listener.name} (${nth})`, port: listener.server.port }
+    void adopt(connection, listener.worktree, open).catch((error) => {
+      message = (error as Error).message
+      orca.log(`debugger: ${message}`)
+      changed()
+    })
+  }
+
   return {
     state,
     codeState,
     toggleAt,
+
+    /**
+     * Listens for the JVMs of a run started in debug, on `port` when it is free, else on another one: answers with it.
+     * Its apps are connected from `worktree`, where it runs.
+     */
+    listen: async (run: string, name: string, worktree: Worktree, port = 0): Promise<number> => {
+      const known = listeners.get(run)
+      if (known) return known.server.port
+      let listener: Listener | null = null
+      const waiting: IncomingJvm[] = []
+      const server = await listenJdwp(port, (open) => (listener ? joined(run, listener, open) : waiting.push(open)))
+      listener = { name, worktree, server, joined: 0 }
+      listeners.set(run, listener)
+      message = null
+      for (const open of waiting) joined(run, listener, open)
+      changed()
+      return server.port
+    },
+    /**
+     * The run ended: no other JVM of it will connect. Those connected stay so until they end. Answers whether none ever
+     * connected.
+     */
+    unlisten: (run: string): boolean => {
+      const listener = listeners.get(run)
+      if (!listener) return false
+      listener.server.close()
+      listeners.delete(run)
+      changed()
+      return listener.joined === 0
+    },
+    /** The runs that listen. */
+    listening: (): string[] => [...listeners.keys()],
+    /** Says it in the Debug tab. */
+    tell: (text: string): void => {
+      message = text
+      changed()
+    },
 
     /** The file a Debug view shows, in the worktree the person looks at. */
     openedCode: async (id: SourceId): Promise<CodeState | null> => {
@@ -454,37 +546,7 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
       const same = [...sessions].find((one) => one.connection.port === port)
       // An app takes one debugger at a time.
       if (same) throw new Error(`${same.connection.name} has the same port, and is connected already.`)
-      const mine: Session = { key: crypto.randomUUID().slice(0, 8), connection: { id, name, port }, worktree, live: new Map() }
-      sessions.add(mine)
-      message = null
-      changed()
-      try {
-        const jvm = await attach(port, {
-          onStop: (stop) => void (isConnected(mine) && onStop(mine, stop).catch(failed('showing a stop'))),
-          onBreakpoint: (breakpoint, now) => {
-            for (const one of mine.live.values()) if (one.breakpoint === breakpoint) one.state = now
-            changed()
-          },
-          onClose: (reason) => {
-            if (!drop(mine, `Disconnected from ${mine.connection.name}: ${reason}.`)) return
-            void showNext().catch(failed('showing a stop')).then(changed)
-          },
-          log: (text) => orca.log(text)
-        })
-        // Disconnected while it connected.
-        if (!sessions.has(mine)) return void (await jvm.detach())
-        mine.jvm = jvm
-        // The files are listed before something stops: the first stop then shows at once.
-        void files.list(mine.worktree.path, true).catch(failed('listing the Java files'))
-        if (isConnected(mine)) await setAllLive(mine)
-        jvm.start()
-      } catch (error) {
-        await mine.jvm?.detach()
-        // Disconnected while it connected: nobody waits for it.
-        if (!drop(mine, null)) return
-        changed()
-        throw new Error(`Could not connect to ${name}: ${(error as Error).message}.`)
-      }
+      await adopt({ id, name, port }, worktree, (listeners) => connectJdwp(port, listeners))
     },
     disconnect: async (id: string): Promise<void> => {
       const from = sessionOf(id)
@@ -586,6 +648,8 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
     /** The apps go on without their debugger. */
     close: async (): Promise<void> => {
+      for (const { server } of listeners.values()) server.close()
+      listeners.clear()
       const all = [...sessions]
       for (const from of all) drop(from, null)
       await Promise.all([...all.map((from) => from.jvm?.detach()), connections.flush(), breakpoints.flush()])

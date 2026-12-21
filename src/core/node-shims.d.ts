@@ -94,4 +94,14 @@ declare module 'node:net' {
     on(event: 'error', listener: (error: Error & { code?: string }) => void): void
   }
   export function connect(to: { host: string; port: number }): Socket
+  export type Server = {
+    listen(to: { host: string; port: number }, listening: () => void): void
+    address(): { port: number } | string | null
+    close(): void
+    unref(): void
+    once(event: 'error', listener: (error: Error) => void): void
+    on(event: 'error', listener: (error: Error) => void): void
+    off(event: 'error', listener: (error: Error) => void): void
+  }
+  export function createServer(onConnection: (socket: Socket) => void): Server
 }

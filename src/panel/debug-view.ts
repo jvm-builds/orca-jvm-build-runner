@@ -1,5 +1,5 @@
 // The Debug tab: the app it is connected to, what is paused there, and the breakpoints. State in, HTML string out.
-import { breakpointText, frameText, type Connection, type DebugState, type ShownBreakpoint, type ShownFrame, type ShownStop, type ShownThread, type Variable } from '../core/debug'
+import { breakpointText, frameText, type Connection, type DebugListener, type DebugState, type ShownBreakpoint, type ShownFrame, type ShownStop, type ShownThread, type Variable } from '../core/debug'
 import { KEY_NAMES } from '../core/debug-keys'
 import { askButton, esc, iconButton } from './html'
 import { ICONS, type IconName } from './icons'
@@ -32,6 +32,14 @@ const connectionRow = (one: Connection, { sessions }: DebugState, asking: string
       <span class="c-debug_more">${change}</span>${button}
     </div>`
 }
+
+/** A task started in debug, until its first JVM connects: then that one has a row of its own. */
+const listenerRow = ({ name, port }: DebugListener): string => `
+    <div class="c-debug_row">
+      <span class="c-debug_dot is-waiting"></span>
+      <span class="c-row_name" title="${esc(`${name}\nStarted in debug: each JVM it starts connects to the debugger on localhost:${port}, and waits until the breakpoints are set.`)}">${esc(name)}</span>
+      <span class="c-row_desc">waiting for its JVM · port ${port}</span>
+    </div>`
 
 const STATES = {
   set: '',
@@ -156,17 +164,19 @@ const elsewhereHtml = ({ elsewhere, worktree }: DebugState): string => {
 
 /** What to do first, for an app that is not started in debug. */
 const HELP = `
-  <div class="c-debug_none">Start your app with a debug port, then connect to it here:
+  <div class="c-debug_none">Click the bug of a Gradle or Maven task, next to ▶: it starts in debug, and connects here.
+    Or start your app with a debug port, then connect to it here:
     <ul><li>Gradle: add <code>--debug-jvm</code> to <code>bootRun</code>, <code>run</code> or <code>test</code> (port 5005)</li>
     <li>Tomcat: <code>catalina jpda start</code> (port 8000)</li>
     <li>Any other: <b>New connection</b> gives you the option to add</li></ul></div>`
 
 export const debugView = ({ debug, asking, connectionAt, opened, allFrames }: Pick<PanelState, 'debug' | 'asking' | 'connectionAt' | 'opened' | 'allFrames'>): string => {
   if (!debug) return ''
-  const { connections, breakpoints, muted, sessions, message, worktree } = debug
+  const { connections, breakpoints, muted, sessions, message, worktree, listening } = debug
   if (!worktree) return ''
   const hit = new Set(debug.stops.flatMap((stop) => stop.breakpoints))
   // An app connected from another project is not in the list of this one: its button to disconnect is needed all the same.
+  const waiting = listening.filter(({ apps }) => apps === 0)
   const listed = [...sessions.map(({ connection }) => connection).filter(({ id }) => !connections.some((one) => one.id === id)), ...connections]
   const add = connectionAt !== null ? '' : `<button class="c-new_btn" data-action="debug-connection-new" title="Save an app that listens for a debugger"><span class="c-new_icon">${ICONS.plus}</span>New connection</button>`
   return `
@@ -174,9 +184,10 @@ export const debugView = ({ debug, asking, connectionAt, opened, allFrames }: Pi
       ${message ? `<div class="c-notice">${esc(message)}</div>` : ''}
       ${elsewhereHtml(debug)}
       ${title('Connections', add)}
+      ${waiting.map(listenerRow).join('')}
       ${listed.map((one) => connectionRow(one, debug, asking) + (connectionAt === one.id ? '<div data-connection></div>' : '')).join('')}
       ${connectionAt === '' ? '<div data-connection></div>' : ''}
-      ${listed.length === 0 && connectionAt === null ? HELP : ''}
+      ${listed.length + waiting.length === 0 && connectionAt === null ? HELP : ''}
       ${pausedHtml(debug, opened, allFrames)}
       ${title(muted ? 'Breakpoints · muted' : 'Breakpoints', breakpointTools(debug, asking))}
       <div data-breakpoint></div>

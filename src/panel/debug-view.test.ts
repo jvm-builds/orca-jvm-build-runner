@@ -4,7 +4,7 @@ import { debugView } from './debug-view'
 
 const TOMCAT = { id: 'c1', name: 'Tomcat', port: 8000 }
 const STATE: DebugState = {
-  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], sessions: [], stops: [], current: null, message: null, muted: false, elsewhere: null,
+  worktree: 'master', connections: [TOMCAT, { id: 'c2', name: '<b>', port: 5005 }], sessions: [], stops: [], current: null, message: null, muted: false, elsewhere: null, listening: [],
   breakpoints: [{ id: 'b1', path: 'src/com/example/OrderService.java', line: 42, type: 'com.example.OrderService', on: true, pause: 'thread' }]
 }
 const PAUSED: DebugState = {
@@ -21,6 +21,20 @@ const PAUSED: DebugState = {
   }
 }
 const view = (debug: DebugState, patch = {}) => debugView({ debug, asking: null, connectionAt: null, opened: {}, allFrames: false, ...patch })
+
+test('a task started in debug waits for its JVM in the connections; once it is connected, the JVM has the row', () => {
+  const waiting = debugView({ debug: { ...STATE, connections: [], listening: [{ run: 'r1', name: ':app:<bootRun>', port: 51234, apps: 0 }] }, asking: null, connectionAt: null, opened: {}, allFrames: false })
+  assert.match(waiting, /:app:&lt;bootRun&gt;<\/span>\s*<span class="c-row_desc">waiting for its JVM · port 51234/)
+  assert.ok(!waiting.includes('Start your app'), 'no help while one waits')
+  const app = { id: 'r1:1', name: ':app:bootRun', port: 51234 }
+  const joined = debugView({
+    debug: { ...STATE, connections: [], listening: [{ run: 'r1', name: ':app:bootRun', port: 51234, apps: 1 }], sessions: [{ connection: app, state: 'connected', from: null, java: '21' }] },
+    asking: null, connectionAt: null, opened: {}, allFrames: false
+  })
+  assert.ok(!joined.includes('waiting for its JVM'))
+  assert.match(joined, /connected · Java 21/)
+  assert.match(debugView({ debug: { ...STATE, connections: [] }, asking: null, connectionAt: null, opened: {}, allFrames: false }), /Click the bug of a Gradle or Maven task/)
+})
 
 test('offers to connect, and everything typed or read is escaped', () => {
   const html = view(STATE)

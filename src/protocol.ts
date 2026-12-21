@@ -21,7 +21,7 @@ declare module 'orca' {
     /** Runs, pins and the sections of the Frequent and Running tabs; runs whose terminal was closed are dropped. */
     'runner.state': { output: RunnerState }
     /** Runs a task in a new terminal, or focuses its terminal when it already runs. Orca only goes to the terminal when the task runs in the focused worktree. */
-    'script.run': { input: RunInput; output: RunnerState }
+    'script.run': { input: RunInput & { debug?: boolean }; output: RunnerState }
     /** Closes the task's terminal. One whose after command runs always first gets Ctrl+C, and its terminal closes once that command ended. */
     'script.stop': { input: KeyInput; output: RunnerState }
     'script.restart': { input: KeyInput; output: RunnerState }

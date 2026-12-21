@@ -64,6 +64,8 @@ export type DebugState = {
   sessions: DebugSessionInfo[]
   /** When every app was connected from other worktrees, and this one has breakpoints that are on: those do not stop. */
   elsewhere: { from: string; breakpoints: number } | null
+  /** The runs started in debug, in every worktree. */
+  listening: DebugListener[]
   stops: ShownStop[]
   current: ShownThread | null
   /** Why the last session ended, or could not start. */
@@ -113,6 +115,15 @@ const portOf = (typed: string | number): number | null => {
 /** What `java` needs to listen for a debugger, on this computer only. Every version since Java 5 reads it. `wait`: nothing runs before one connects. */
 export const debugArgument = (port: string, wait: boolean): string =>
   `-agentlib:jdwp=transport=dt_socket,server=y,suspend=${wait ? 'y' : 'n'},address=localhost:${portOf(port) ?? DEFAULT_PORT}`
+
+/**
+ * What `java` needs to connect to the debugger of a run, which listens on this computer: the JVM waits at startup until
+ * the breakpoints are set. Every JVM a task starts connects on its own, tests in several modules too.
+ */
+export const listenArgument = (port: number): string => `-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=localhost:${port}`
+
+/** A run started in debug, while the debugger listens for its JVMs. `apps`: how many of them are connected now. */
+export type DebugListener = { run: string; name: string; port: number; apps: number }
 
 /** A connection as it is saved. Throws what is wrong with it. */
 export const cleanConnection = ({ name, port }: { name: string; port: string | number }): Omit<Connection, 'id'> => {

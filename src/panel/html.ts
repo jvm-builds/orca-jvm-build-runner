@@ -29,6 +29,12 @@ export const hooksMark = (hooks: Hooks | undefined): string =>
 export const agentMark = (run: RunEntry | undefined): string =>
   run?.agent ? `<span class="c-row_agent" title="Started by an agent" aria-label="Started by an agent">${ICONS.agent}</span>` : ''
 
+/** Shows, next to a row's name, that its run was started in debug, and on which port the debugger listens. */
+export const debugMark = (run: RunEntry | undefined): string =>
+  run?.debug
+    ? `<span class="c-row_debug" title="${esc(`Started in debug: its JVMs connect to the debugger on port ${run.debug}`)}" aria-label="In debug">${ICONS.bug}<span class="c-row_port">${run.debug}</span></span>`
+    : ''
+
 /** The button that opens the run options editor of a row, lit when it has some. */
 export const hooksButton = (hooks: Hooks | undefined, name: string, data: string, extra = ''): string =>
   iconButton('hooks', 'hooks-edit', `Run options of ${name}…`, data, [extra, hooks ? 'is-set' : ''].filter(Boolean).join(' '))

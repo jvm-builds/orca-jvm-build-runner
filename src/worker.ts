@@ -6,7 +6,7 @@ import { taskWords, type BuildDef } from './core/build'
 import { buildCommand, listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
-import type { DebugState } from './core/debug'
+import { listenArgument, type DebugState } from './core/debug'
 import type { DebugMove } from './core/debug-keys'
 import { trimForPanel } from './core/filter'
 import { cleanScript, hookCommands, scriptCommand, scriptHooks, stopsGently, terminalLine, type Hooks } from './core/hooks'
@@ -144,8 +144,25 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     }
   }
 
+  /** A run in debug ended: the debugger stops listening, and says when no JVM connected though the task succeeded. */
+  const debugEnded = async (run: RunEntry): Promise<void> => {
+    if (run.debug === undefined || !debug.unlisten(run.id) || run.exitCode !== 0 || run.skipped) return
+    const why = 'only a task that starts a Java app of its own, such as bootRun, run or test, can be debugged'
+    debug.tell(`${nameOf(run)} ended, and started no Java app to debug: ${why}.`)
+    if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title: `🐞 ${nameOf(run)}`, body: `Nothing to debug: ${why}` })
+  }
+
+  /** Runs whose terminal is being opened: they are not listed yet, and their debugger listens already. */
+  const opening = new Set<string>()
+
+  /** The debugger stops listening for runs that are gone, such as one whose terminal was closed. */
+  const forgetListeners = (list: readonly RunEntry[]): void => {
+    for (const id of debug.listening()) if (!opening.has(id) && !list.some((run) => run.id === id && !isFinished(run))) debug.unlisten(id)
+  }
+
   const runs = createRuns(orca, exits, {
     finished: (ended) => {
+      for (const run of ended) void debugEnded(run).catch((error) => orca.log(`ending the debugger of ${nameOf(run)} failed: ${String(error)}`))
       const newest = ended.reduce((a, b) => ((b.finishedAt ?? 0) > (a.finishedAt ?? 0) ? b : a))
       // At once, so that the status bar update that follows shows it.
       void last.update(() => newest).catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
@@ -168,6 +185,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     const { pins, usage } = await favorites.read()
     const saved = await savedCommands()
     const list = await runs.list()
+    forgetListeners(list)
     const hooked = await hooks.list()
     const sections = buildSections({
       worktrees: all, current, runs: list, pins, usage, limit: settings.frequentLimit, nodesOf: ({ path }) => scanner.nodesOf(path, settings, saved)
@@ -203,6 +221,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   // again even when the panel stays closed.
   void runs
     .refresh()
+    .then(() => listenAgain())
     .then(publish)
     .catch((error) => orca.log(`reading the runs failed: ${String(error)}`))
   runs.watch()
@@ -244,10 +263,25 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     }
   }
 
-  /** What the options of a row give its run: variables for its terminal, and words for each step of its tool. */
+  /**
+   * What the options of a row give its run: variables for its terminal, and words for each step of its tool. In debug,
+   * the JVM options tell each JVM to connect to the debugger, the way every other JVM option goes.
+   */
   const setupOf = (job: Job, hooks: Hooks | undefined): RunSetup => {
     const build = scriptsRoot(job.target.buildId) === null ? scanner.build(job.target.buildId) : null
-    return runSetup(hooks, job.tool, { initScript, ...(build?.tool === 'maven' ? { maven: build.jvm } : {}) })
+    const options = job.debug ? { ...hooks, jvm: [hooks?.jvm, listenArgument(job.debug)].filter(Boolean).join(' ') } : hooks
+    return runSetup(options, job.tool, { initScript, ...(build?.tool === 'maven' ? { maven: build.jvm } : {}) })
+  }
+
+  /** The name of a run's apps in the Debug tab: a task of the whole build says which build, as its terminal does. */
+  const debugName = (run: Job): string => (run.target.module ? nameOf(run) : `${nameOf(run)} · ${run.projectName}`)
+
+  /** In debug, the debugger listens for the JVMs of the run before it starts: on the port it had, when that is free. */
+  const listenFor = async (id: string, job: Job): Promise<Job> => {
+    if (job.debug === undefined) return job
+    const worktree = ownerOf(job, await workspaces.all())
+    if (!worktree) throw new Error('Debugging needs the worktree of the task: open it in Orca first.')
+    return { ...job, debug: await debug.listen(id, debugName(job), worktree, job.debug) }
   }
 
   /** The folder hooks run in: the worktree's. */
@@ -258,19 +292,34 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
    * Opens a terminal running the task with its hooks of now, follows the run and counts it. Orca only goes there when it
    * is in the focused worktree, and never with `quiet`.
    */
-  const start = async (job: Job, quiet = false): Promise<void> => {
+  const start = async (asked: Job, quiet = false): Promise<void> => {
     const settings = await readSettings(orca)
-    const around = await hooks.find(job.key)
-    const setup = setupOf(job, around)
+    const around = await hooks.find(asked.key)
     const id = exits.create()
+    opening.add(id)
+    try {
+      await startIn(id, asked, settings, around, quiet)
+    } finally {
+      opening.delete(id)
+    }
+  }
+
+  const startIn = async (id: string, asked: Job, settings: Settings, around: Hooks | undefined, quiet: boolean): Promise<void> => {
+    const job = await listenFor(id, asked)
+    const setup = setupOf(job, around)
     const line = terminalLine(commandFor(job, settings, exits.stepPath(id), setup.args), {
       exitFile: exits.path(id), stepFile: exits.stepPath(id), root: await rootOf(job), shell: settings.shell, env: setup.env, ...(around ? { hooks: around } : {})
     })
-    const { terminalId } = await orca.host.call('terminal.create', {
-      workspaceId: job.workspaceId,
-      title: `${job.title ?? (job.line ? shortLine(job.line, job.tool) : job.script)} · ${job.projectName}`,
-      command: line
-    })
+    const { terminalId } = await orca.host
+      .call('terminal.create', {
+        workspaceId: job.workspaceId,
+        title: `${job.title ?? (job.line ? shortLine(job.line, job.tool) : job.script)} · ${job.projectName}`,
+        command: line
+      })
+      .catch((error) => {
+        debug.unlisten(id)
+        throw error
+      })
     const now = Date.now()
     typedCommands.set(id, commandFor(job, settings, undefined, setup.args))
     // Without the options: what a run keeps is shown to agents, and values may be secrets.
@@ -294,6 +343,17 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     if (saved) return { ...job, title: saved.name, line: saved.line }
     if (id && !job.line) throw new Error('This command was deleted.')
     return job
+  }
+
+  /** After a restart of the worker, the debugger listens again for the runs in debug, on their port: a JVM may still come. */
+  const listenAgain = async (): Promise<void> => {
+    const worktrees = await workspaces.all().catch(() => [] as Worktree[])
+    for (const run of await runs.list()) {
+      const worktree = ownerOf(run, worktrees)
+      if (!run.debug || isFinished(run) || !worktree) continue
+      const port = await debug.listen(run.id, debugName(run), worktree, run.debug).catch(() => null)
+      if (port !== run.debug) debug.unlisten(run.id)
+    }
   }
 
   /** Tasks being started or restarted: opening a terminal takes up to a second, and a double click must not open two. */
@@ -378,9 +438,13 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     return readState()
   })
 
-  orca.panels.handle('script.run', async (input) => {
+  orca.panels.handle('script.run', async ({ debug: inDebug, ...input }) => {
     const script = input.script.trim()
-    return script ? run(await upToDate(jobOf(input, script))) : publish()
+    if (!script) return publish()
+    // A script's JVMs are not started by Gradle or Maven: nothing can give them the option.
+    if (inDebug && input.tool === 'shell') throw new Error('A script cannot be started in debug: give its java the option that New connection shows, in the Debug tab.')
+    const job = await upToDate(jobOf(input, script))
+    return run(inDebug ? { ...job, debug: 0 } : job)
   })
 
   /** Ends a run and closes its terminal. Throws, with the run still listed, when Orca leaves it open. */
@@ -440,6 +504,8 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, ...before } = run
     const job = await upToDate(before)
     await halt(run)
+    // Its port is free again for the run that takes its place.
+    debug.unlisten(run.id)
     await start(job, quiet)
   }
 

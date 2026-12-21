@@ -1,5 +1,6 @@
-// A connection to the debug port of a JVM: commands and their answers, and the events it sends.
-import { connect } from 'node:net'
+// A connection to the debug port of a JVM: commands and their answers, and the events it sends. The debugger connects to
+// the JVM's port, or a JVM connects to the port the debugger listens on: the protocol is the same once they are connected.
+import { connect, createServer, type Socket } from 'node:net'
 import {
   commandPacket,
   createPacketReader,
@@ -27,14 +28,14 @@ export type Jdwp = {
   close: () => void
 }
 
-type Listeners = { onEvents: (set: EventSet) => void; onClose: (reason: string) => void }
+export type JdwpListeners = { onEvents: (set: EventSet) => void; onClose: (reason: string) => void }
 type Waiting = { resolve: (data: Uint8Array) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 
 class Refused extends Error {}
 
-const connectOnce = (port: number, { onEvents, onClose }: Listeners): Promise<Jdwp> =>
+/** Opens the protocol on a socket. `port`: the one in messages. `dialed`: the debugger connects, and waits for that first. */
+const openOn = (socket: Socket, port: number, dialed: boolean, { onEvents, onClose }: JdwpListeners): Promise<Jdwp> =>
   new Promise((resolve, reject) => {
-    const socket = connect({ host: '127.0.0.1', port })
     socket.setNoDelay(true)
     const waiting = new Map<number, Waiting>()
     const packets = createPacketReader()
@@ -99,7 +100,9 @@ const connectOnce = (port: number, { onEvents, onClose }: Listeners): Promise<Jd
       resolve({ ask, close: () => end('disconnected') })
     }
 
-    socket.on('connect', () => void socket.write(HANDSHAKE))
+    // The debugger always speaks first, whichever side connected.
+    if (dialed) socket.on('connect', () => void socket.write(HANDSHAKE))
+    else socket.write(HANDSHAKE)
     socket.on('data', (chunk) => {
       try {
         if (state === 'open') return receive(chunk)
@@ -121,12 +124,41 @@ const connectOnce = (port: number, { onEvents, onClose }: Listeners): Promise<Jd
   })
 
 /** Only to this computer: the protocol has no password, and lets anyone run code in the app. */
-export const connectJdwp = async (port: number, listeners: Listeners): Promise<Jdwp> => {
+export const connectJdwp = async (port: number, listeners: JdwpListeners): Promise<Jdwp> => {
   for (const until = Date.now() + REOPEN_MS; ; await new Promise((resolve) => setTimeout(resolve, RETRY_MS))) {
     try {
-      return await connectOnce(port, listeners)
+      return await openOn(connect({ host: '127.0.0.1', port }), port, true, listeners)
     } catch (error) {
       if (!(error instanceof Refused) || Date.now() > until) throw error
     }
   }
+}
+
+/** A JVM that connected to the debugger: `open` starts the protocol with it. */
+export type IncomingJvm = (listeners: JdwpListeners) => Promise<Jdwp>
+
+export type JdwpServer = { port: number; close: () => void }
+
+/**
+ * Listens for JVMs started with `server=n`, on this computer only: `port`, or any free one when it is 0 or taken.
+ * Closing it lets the JVMs already connected go on.
+ */
+export const listenJdwp = (port: number, onJvm: (open: IncomingJvm) => void): Promise<JdwpServer> => {
+  const tryPort = (wanted: number): Promise<JdwpServer> =>
+    new Promise((resolve, reject) => {
+      let bound = wanted
+      const server = createServer((socket) => onJvm((listeners) => openOn(socket, bound, false, listeners)))
+      server.once('error', reject)
+      server.listen({ host: '127.0.0.1', port: wanted }, () => {
+        server.off('error', reject)
+        server.on('error', () => undefined)
+        bound = (server.address() as { port: number }).port
+        // A run keeps it open, not the worker.
+        server.unref()
+        resolve({ port: bound, close: () => void server.close() })
+      })
+    })
+  // A port that was just let go can take a moment to be free again.
+  const again = (): Promise<JdwpServer> => new Promise((resolve) => setTimeout(resolve, RETRY_MS * 2)).then(() => tryPort(port))
+  return port ? tryPort(port).catch(again).catch(() => tryPort(0)) : tryPort(0)
 }

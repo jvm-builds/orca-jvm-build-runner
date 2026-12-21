@@ -5,6 +5,14 @@ release moves them under its version.
 
 ## Unreleased
 
+- Start a task in debug: a bug next to ▶ of every Gradle or Maven task, and of your commands. The debugger listens on a
+  free port of this computer, and each JVM the task starts connects to it, the app and its tests alike, those of
+  several modules too. Each one waits at its start until its breakpoints are set.
+- A run in debug shows a bug and its port. The Debug tab shows it as waiting for its JVM, then each JVM as an app of its
+  own, by the task's name. ⟳ starts it again in debug, on the same port; ▶ runs it without the debugger.
+- A task in debug that succeeds without starting a JVM of its own says that there was nothing to debug.
+- Maven: the debug option goes where JVM options go, -DargLine and Spring Boot's jvmArguments, or JAVA_TOOL_OPTIONS when
+  the poms do not let those through; Maven's own JVM then connects too.
 - Frequent and Running list each worktree's rows by build, as the All tab orders them: the scripts first, with no
   heading, then each build with its icon, name and tool, and its rows in one list. A module's task says its module in
   its name, as before.

@@ -31,8 +31,8 @@ With **General: Palette** set to `IDEA`:
 - 🪝 **Run options**, as IntelliJ's run configurations have them: environment variables, Spring profiles, JVM options and
   program arguments for the app a task starts, and a command of yours before it (`docker compose up -d db`) and after it
   (`docker compose down`), on success or every time
-- 🐞 **Debugger**: connect to a running Java app, stop it at a line and look at its variables, without leaving Orca: see
-  [Debugging](#debugging)
+- 🐞 **Debugger**: start a task in debug in one click, or connect to a running Java app, stop it at a line and look at its
+  variables, without leaving Orca: see [Debugging](#debugging)
 - ✅ **Every run followed to its end**: its name green while it runs and once it passed, red once it failed, with ✓, ✗ and
   the exit code, or stopped, and how long it took
 - 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
@@ -88,6 +88,7 @@ Hover a row for its actions:
 | Icon | Action |
 | --- | --- |
 | ▶ | Run the task in a new terminal |
+| 🐞 | Run it in debug: the debugger connects to every JVM it starts (see [Start a task in debug](#start-a-task-in-debug)) |
 | `>_` | Go to the terminal of a running task |
 | ⟳ | Restart: close the terminal and run the task again |
 | ■ | Stop a running task: close its terminal |
@@ -317,6 +318,33 @@ The **Debug** tab connects to a Java app that runs on this computer, stops it at
 
 ![A Java file stopped at a breakpoint, next to the Debug tab with its variables and its stack](resources/debugger.png)
 
+<a id="start-a-task-in-debug"></a>**Start a task in debug.** Click the bug next to ▶ of a Gradle or Maven task, or of a
+command of yours. Then add breakpoints as in step 3 below, before or while it runs.
+
+- Before the task starts, the debugger listens on a free port of this computer. Each JVM the task starts connects to it: the
+  app (`bootRun`, `run`, `spring-boot:run`) and its tests alike, those of several modules too. You choose no port, and none
+  is ever taken.
+- Each JVM waits at its start until its breakpoints are set, then goes on: code that runs while the app starts stops too.
+- The Debug tab shows the task as *waiting for its JVM* until the first one connects. Then each JVM is an app of its own, by
+  the task's name (`:orders:bootRun`, `test · shop`), the next ones `(2)`, `(3)`. Its red square disconnects it, and it goes on.
+- While it runs, the row shows a bug and the port. ⟳ starts it again in debug, on the same port when it is free. ▶ runs it
+  without the debugger.
+- A task that succeeds without starting a JVM of its own, such as `build`, says so: a notification, and a line in the Debug
+  tab.
+- The option goes where [run options](#run-options) put JVM options: Gradle's init script, or Maven's `-DargLine` and
+  `-Dspring-boot.run.jvmArguments`. When the poms do not let those through, it goes through `JAVA_TOOL_OPTIONS`: Maven's own
+  JVM then connects too, and shows as one more app. Only then does `exec:java`, which runs in Maven's JVM, stop.
+- A JVM that starts while nothing listens, such as one of a task started before Orca closed, ends at once: Java prints
+  `connect failed`. Once Orca is back, the debugger listens again on the run's port.
+- **Scripts** cannot start in debug: Gradle or Maven do not start their JVMs. Give their `java` the option that
+  **New connection** shows, as below.
+- Agents do not start tasks in debug. One that restarts a run in debug restarts it in debug, and gets no access to the
+  debugger.
+
+Gradle and Maven alike.
+
+**Or connect to an app you started yourself:**
+
 1. Start the app with a debug port:
 
    | App | How |
@@ -545,7 +573,9 @@ to the plugin's worker. The worker listens on `127.0.0.1` only, on a port and wi
 the setting is off, agents get no tools, and calls are refused. The output of a run is read from its terminal only to answer
 the agent that asked, and never saved or logged.
 
-**Debugging.** The worker speaks the JVM's own debug protocol (JDWP) with the app, on `127.0.0.1` only. Git lists the Java
+**Debugging.** The worker speaks the JVM's own debug protocol (JDWP) with the app, on `127.0.0.1` only. For a task in debug,
+it listens there on a free port, and each JVM of the task connects to it (`server=n`), then waits until its breakpoints are set
+(`suspend=y`). The port is kept with the run, not the values of the run options. Git lists the Java
 files of the worktree. To find the class of `OrderService.java`, its package is read from the file, and the file of a line of the
 stack is found by its package and name. What the variables hold stays in memory while the thread is paused, and is never saved
 or logged.
@@ -632,9 +662,9 @@ src/
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
     orca-cli.ts           opens the plugin's panel and Debug view, and files at a line
-    debugger.ts           the debugger's connections and breakpoints, and what is paused
+    debugger.ts           the debugger's connections and breakpoints, the runs in debug it listens for, and what is paused
     debug-session.ts      a debugger attached to one app: breakpoints, steps, variables
-    jdwp-connection.ts    the connection to the debug port of a JVM
+    jdwp-connection.ts    the connection to the debug port of a JVM, or of a JVM to the port the debugger listens on
     java-files.ts         the Java files of a worktree
     cell.ts               one stored value, held in memory and saved in order
     cache-dir.ts, settings.ts

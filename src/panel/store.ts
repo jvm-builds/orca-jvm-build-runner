@@ -216,12 +216,15 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     })
   }
 
-  const run = (projectPath: string, script: string): Promise<void> => {
+  /** `debug`: starts it in debug, so that the debugger connects to its JVMs. */
+  const run = (projectPath: string, script: string, debug = false): Promise<void> => {
     const workspace = state.scan?.workspace
     const project = findProject(projectPath)
     if (!workspace || !project) return Promise.resolve()
     return mutate(() =>
-      request('script.run', { workspaceId: workspace.id, projectPath, projectName: project.name, tool: project.tool, script, target: project.target })
+      request('script.run', {
+        workspaceId: workspace.id, projectPath, projectName: project.name, tool: project.tool, script, target: project.target, ...(debug ? { debug } : {})
+      })
     )
   }
 
@@ -234,11 +237,11 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     refilter,
     run,
     /** Runs a row of the Frequent or Running tab, in the worktree it is listed under. */
-    runRow: async (key: string): Promise<void> => {
+    runRow: async (key: string, debug = false): Promise<void> => {
       const row = state.runner.sections.flatMap((section) => section.rows).find((one) => one.key === key)
       if (!row) return
       const { workspaceId, projectPath, projectName, tool, script, target } = row
-      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, tool, script, target }))
+      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, tool, script, target, ...(debug ? { debug } : {}) }))
     },
     /** Row click in the All tab: focus the terminal of a running task, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>

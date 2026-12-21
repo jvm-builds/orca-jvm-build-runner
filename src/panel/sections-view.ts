@@ -6,7 +6,7 @@ import { buildsOf } from '../core/sections'
 import { hooksText, type Hooks } from '../core/hooks'
 import { formatDuration, nameOf, outcomeOf, whereOf } from '../core/run-status'
 import type { RunEntry, RunnerState, SectionBuild, SectionRow, WorktreeSection } from '../core/types'
-import { agentMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
+import { agentMark, debugMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
 import { ICONS, TOOL_ICONS } from './icons'
 
 /** A command of the person's, saved or typed to run once, or a script, rather than a task. */
@@ -52,11 +52,15 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   const name = nameOf(row)
   const where = `${name} in ${section.name}`
   const data = `data-key="${esc(row.key)}"`
+  const inDebug = run?.debug ? ' in debug' : ''
+  // A command typed to run once is started again with ⟳; a script's JVMs cannot be given the debug option.
+  const debugButton = row.tool !== 'shell' && !running && !(run?.line && !savedId(row.script)) ? iconButton('bug', 'debug-row', `Debug ${where}`, data, 'is-debug') : ''
   const controls = run
     ? iconButton('terminal', 'focus', `Go to the terminal of ${where}`, data) +
-      iconButton('reload', 'restart', running ? `Restart ${where}` : `Run ${where} again`, data) +
+      iconButton('reload', 'restart', running ? `Restart ${where}${inDebug}` : `Run ${where} again${inDebug}`, data) +
+      debugButton +
       (running ? iconButton('stop', 'stop', `Stop ${where}`, data) : '')
-    : iconButton('play', 'run-row', `Run ${where}`, data)
+    : iconButton('play', 'run-row', `Run ${where}`, data) + debugButton
   // The editor opens on the focused worktree's build; a saved command is the same one in every worktree.
   const id = section.current && !running ? savedId(row.script) : null
   const edit = id ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(id)}"`, 'is-quiet') : ''
@@ -71,7 +75,7 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   return `
     <div class="c-row${state}" title="${esc([name, progress, row.command, ...hooksText(hooks), row.place].filter(Boolean).join('\n'))}">
       <span class="c-row_icon">${leadOf(row, run)}</span>
-      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${hooksMark(hooks)}
+      <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${running ? debugMark(run) : ''}${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? row.place)}</span>
       ${metaOf(row, run, now)}
       <span class="c-row_actions">${controls}${edit}${around}${pin}</span>
