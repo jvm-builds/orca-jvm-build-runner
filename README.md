@@ -359,8 +359,8 @@ Gradle and Maven alike.
 3. In the Debug tab, type the name of a class. Enter completes it, and Enter again opens its file: click next to a line number to add a
    breakpoint. When you know the line, type it too, such as `UserService:42`. For a Java file that is already open, click the pen
    (**Debug**) at the top right of its tab.
-4. When a thread gets there, the file opens in the Debug view with the line marked, and the tab shows the variables and the
-   stack.
+4. When a thread gets there, the file opens in the Debug view with the line marked, and the panel opens on its Debug tab,
+   with the variables and the stack. **Debugger: Show the Debug tab when a breakpoint stops** turns the panel's part off.
 
 The plugin only connects to this computer, as a debug port has no password. For an app elsewhere, bring its port here:
 
@@ -405,8 +405,11 @@ both plugins when two of them have the same one: give them one under **Plugins**
   new connection. If that worktree is of another project, the connections are saved in that project too.
 - **Connect from the worktree the app was started or deployed from.** Otherwise its lines are those of other code. The tab says so
   when the file does not have the variables of the running class; a smaller difference goes unnoticed.
-- When you look at another worktree, a stop only sends a notification: Orca does not move you. Another one comes when a
-  thread is still paused after a minute. Nothing resumes by itself.
+- When you look at another worktree, a stop only sends a notification: Orca does not move you, and the panel stays as it
+  is. Another one comes when a thread is still paused after a minute. Nothing resumes by itself.
+- A breakpoint that stops in the worktree you are in opens the panel on its Debug tab, even when Orca's sidebar was closed
+  or showed another panel. The end of a step (F8, F7…) does not: you are at the debugger already. Orca decides where the
+  keyboard goes.
 - When you disconnect, or Orca closes, the app drops the breakpoints and goes on.
 - It only reads: it never changes a value or runs code of yours. Agents have no access to it.
 
@@ -483,6 +486,7 @@ deletes its logs after 14.
 | Maven: Local installation | Maven home folder, or an executable: `mvn`, or `mvnd`, the Maven Daemon; empty = `mvn` from the PATH | empty |
 | Maven: Extra arguments | Added to every run, e.g. `-T1C` | empty |
 | Maven: Build needed modules | Phases run on one module also run on the modules it needs (`-am`) | on |
+| Debugger: Show the Debug tab when a breakpoint stops | Opens the panel on its Debug tab when a breakpoint pauses an app connected from the worktree you are in, for every connection and task in debug | on |
 | Terminal: Shell syntax | The shell of your terminals, `POSIX` (bash, zsh, Git Bash) or `PowerShell`: commands are typed for it, and task listings use its variables | `POSIX` |
 | General: Notify when a task finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |

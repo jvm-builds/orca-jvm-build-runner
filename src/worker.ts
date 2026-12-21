@@ -405,11 +405,16 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     return { run: await runs.find(ready.key), already }
   }
 
+  /** The tab a panel that opens now shows: the one asked for last, when it was asked for less than CLICK_MS ago. */
+  let asked: { tab: 'frequent' | 'debug'; at: number } | null = null
+  const showTab = (tab: 'frequent' | 'debug'): void => {
+    asked = { tab, at: Date.now() }
+    orca.panels.post('panel.show', { tab })
+  }
+
   // A click on the status bar item, or "Show frequent tasks" in Orca's "Search everything".
-  let clickedAt = 0
   orca.commands.register('show-frequent', async () => {
-    clickedAt = Date.now()
-    orca.panels.post('panel.show', { tab: 'frequent' })
+    showTab('frequent')
     void last
       .update((run) => (run && !run.seen ? { ...run, seen: true } : run))
       .catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
@@ -423,7 +428,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     }
   })
 
-  orca.panels.handle('panel.tab', async () => ({ tab: Date.now() - clickedAt < CLICK_MS ? ('frequent' as const) : null }))
+  orca.panels.handle('panel.tab', async () => ({ tab: asked && Date.now() - asked.at < CLICK_MS ? asked.tab : null }))
 
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
     const { projects, ...scan } = scanner.lastScan(view?.sameScanOf) ?? (await scanner.scan())
@@ -560,6 +565,11 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     openCode,
     notify: async (title, body) => {
       if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title, body })
+    },
+    stopped: async () => {
+      if (!(await readSettings(orca)).debugShowTab) return
+      showTab('debug')
+      await openPanel()
     },
     changed: () => void tellDebug().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })

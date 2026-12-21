@@ -30,6 +30,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     alsoMake: settings.mavenAlsoMake !== false,
     depth: clampInt(settings.scanDepth, 0, 4, 2),
     agents: settings.agentsRunTasks !== false,
+    debugShowTab: settings.debugShowTab !== false,
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)
   } as const
 }

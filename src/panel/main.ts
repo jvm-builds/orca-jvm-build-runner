@@ -293,12 +293,14 @@ orca.plugin.on('runner.changed', (runner) => {
   if (endedIn(runner) !== before) readTimes()
 })
 orca.plugin.on('debug.changed', (debug) => store.setDebug(debug))
-// A click on the status bar item: it reaches a loaded panel as an event, and one it opens through its question.
+// A click on the status bar item, or a breakpoint that stopped: it reaches a loaded panel as an event, and one it opens
+// through its question.
 const show = (tab: ViewTab): void => {
   search.value = ''
   store.show(tab)
   readTimes()
   loadOpen()
+  if (tab === 'debug') void store.loadDebug()
 }
 orca.plugin.on('panel.show', ({ tab }) => show(tab))
 void orca.plugin.request('panel.tab').then(

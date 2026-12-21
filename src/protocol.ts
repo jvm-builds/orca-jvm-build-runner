@@ -32,7 +32,7 @@ declare module 'orca' {
     /** Forgets every run count. */
     'usage.clear': { output: RunnerState }
     /** The tab a panel that just loaded must show: 'frequent' when a click on the status bar opened it. */
-    'panel.tab': { output: { tab: 'frequent' | null } }
+    'panel.tab': { output: { tab: 'frequent' | 'debug' | null } }
     /** The person has Gradle list every task of a build, or Maven download the plugins that are missing, in the background; `tasks.changed` follows. */
     'tasks.refresh': { input: { buildId: string }; output: { listing: boolean } }
     /**
@@ -94,7 +94,7 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */
-    'panel.show': { tab: 'frequent' }
+    'panel.show': { tab: 'frequent' | 'debug' }
     /** Posted to every open panel after any change to runs, pins or usage. */
     'runner.changed': RunnerState
     /** Posted when the app stops, loads the class of a breakpoint or ends. */

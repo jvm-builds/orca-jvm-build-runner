@@ -5,6 +5,9 @@ release moves them under its version.
 
 ## Unreleased
 
+- A breakpoint that stops an app connected from the worktree you are in opens the panel on its Debug tab, even when the
+  sidebar was closed or showed another panel; the end of a step does not. The setting "Debugger: Show the Debug tab when
+  a breakpoint stops", on by default, turns it off.
 - Start a task in debug: a bug next to ▶ of every Gradle or Maven task, and of your commands. The debugger listens on a
   free port of this computer, and each JVM the task starts connects to it, the app and its tests alike, those of
   several modules too. Each one waits at its start until its breakpoints are set.

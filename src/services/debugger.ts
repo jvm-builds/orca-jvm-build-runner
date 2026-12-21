@@ -95,13 +95,15 @@ type Sources = {
   /** Shows it in the Debug view, which then asks for `code.state`. */
   openCode: (root: string, path: string) => Promise<void>
   notify: (title: string, body: string) => Promise<void>
+  /** A breakpoint paused an app of the worktree the person is in. */
+  stopped: () => Promise<void>
   /** After every change that did not come from a request of the panel. */
   changed: () => void
 }
 
 export type Debugger = ReturnType<typeof createDebugger>
 
-export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFile, openCode, notify, changed }: Sources) => {
+export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFile, openCode, notify, stopped, changed }: Sources) => {
   const connections = createCell<KeptConnection[]>(orca, 'debugConnections', asConnections)
   const breakpoints = createCell<KeptBreakpoint[]>(orca, 'breakpoints', asBreakpoints)
   const sessions = new Set<Session>()
@@ -259,6 +261,8 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     clearTimeout(stops.get(thread)?.reminder)
     stops.set(thread, { from, stop, ids, since: Date.now(), frames, shown, reminder })
     const mine = stepping === thread
+    // Not the end of a step: the person is at the debugger already.
+    if (stop.reason === 'breakpoint' && (await isLookedAt(from))) void stopped().catch(failed('showing the Debug tab'))
     // A step over a call to another app only ends once that one answers: its stop is shown meanwhile.
     const isFree = !stepping?.startsWith(threadOf(from, ''))
     if (mine || (!current && isFree)) {

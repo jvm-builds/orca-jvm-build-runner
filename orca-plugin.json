@@ -209,6 +209,13 @@
         "default": true
       },
       {
+        "key": "debugShowTab",
+        "title": "Debugger: Show the Debug tab when a breakpoint stops",
+        "description": "Opens the panel on its Debug tab when a breakpoint pauses an app connected from the worktree you are in.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "shellSyntax",
         "title": "Terminal: Shell syntax",
         "description": "The shell of your terminals: POSIX (bash, zsh, Git Bash) or PowerShell. Commands are typed for it, and task listings use its variables, such as PATH.",
