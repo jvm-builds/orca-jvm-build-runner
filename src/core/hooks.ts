@@ -2,10 +2,14 @@
 // and from the worktree's folder. They only ever come from what the person typed in the panel, and so do scripts
 // (core/scripts.ts), which run in the same way. Pure logic.
 import { powershellQuote, shellQuote } from './build-command'
+import { cleanOptions, hasOptions, optionsText, type AppOptions } from './run-options'
 import type { ShellSyntax } from './types'
 
-/** `always`: the after command also runs when the task, or the before command, failed or was stopped. */
-export type Hooks = { before: string; after: string; always: boolean }
+/**
+ * `always`: the after command also runs when the task, or the before command, failed or was stopped. The options of
+ * the app (core/run-options.ts) are saved with them, each only when it is set: the editor of a row has them all.
+ */
+export type Hooks = { before: string; after: string; always: boolean } & Partial<AppOptions>
 
 /** The hooks of a task, under the key of its row (core/runner-state.ts). */
 export type HookEntry = Hooks & { key: string }
@@ -32,18 +36,34 @@ const cleanOne = (text: string, which: string): string => {
   return line
 }
 
-/** The hooks as saved, or null when both commands are empty. Throws on what cannot be typed into a terminal. */
-export const cleanHooks = ({ before, after, always }: Hooks): Hooks | null => {
+/** Only the options that are set. */
+const setOptions = (options: AppOptions): Partial<AppOptions> =>
+  Object.fromEntries(Object.entries(options).filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value !== '')))
+
+/** The hooks as saved, or null when both commands and all options are empty. Throws on what cannot be typed into a terminal. */
+export const cleanHooks = ({ before, after, always, ...options }: Hooks): Hooks | null => {
   const hooks = { before: cleanOne(before, 'before'), after: cleanOne(after, 'after') }
-  return hooks.before || hooks.after ? { ...hooks, always: Boolean(always && hooks.after) } : null
+  const set = setOptions(cleanOptions(options))
+  return hooks.before || hooks.after || hasOptions(set) ? { ...hooks, always: Boolean(always && hooks.after), ...set } : null
 }
+
+/** What a script can have: no JVM of the plugin's, and its own line chains commands. */
+export const scriptHooks = ({ env, profiles }: Hooks): Hooks => ({ before: '', after: '', always: false, ...(env ? { env } : {}), ...(profiles ? { profiles } : {}) })
+
+/** The commands alone, as a run keeps them: never the options, whose values may be secrets. */
+export const hookCommands = (hooks: Hooks | undefined): Hooks | undefined =>
+  hasHooks(hooks) ? { before: hooks.before, after: hooks.after, always: hooks.always } : undefined
 
 export const hasHooks = (hooks: Hooks | undefined): hooks is Hooks => Boolean(hooks && (hooks.before || hooks.after))
 
-/** The lines of a row's tooltip that say what runs around it. */
+/** The lines of a row's tooltip that say what runs around it, and with which options. */
 export const hooksText = (hooks: Hooks | undefined): string[] =>
   hooks
-    ? [hooks.before && `Before: ${hooks.before}`, hooks.after && `After${hooks.always ? ', also when it fails or is stopped' : ''}: ${hooks.after}`].filter(Boolean)
+    ? [
+        hooks.before && `Before: ${hooks.before}`,
+        hooks.after && `After${hooks.always ? ', also when it fails or is stopped' : ''}: ${hooks.after}`,
+        ...optionsText(hooks)
+      ].filter(Boolean)
     : []
 
 /** Whether stopping the task runs its after command: ■ then has Ctrl+C typed instead of closing the terminal at once. */
@@ -87,6 +107,8 @@ export type Around = {
   /** The worktree's folder. */
   root: string
   hooks?: Hooks
+  /** Set in the terminal before anything runs: the before and after commands see them too. */
+  env?: readonly (readonly [name: string, value: string])[]
   shell: ShellSyntax
 }
 
@@ -108,7 +130,7 @@ const ownPosix = (line: string, root: string): string => `( cd ${shellQuote(root
  * would save the status of the last command that completed, often 0: a stopped build would look like a successful one.
  * During the after command, Ctrl+C only stops that command: the exit file is still written.
  */
-const posixLine = (command: string, { exitFile, stepFile, root, hooks }: Around): string => {
+const posixLine = (command: string, { exitFile, stepFile, root, hooks, env = [] }: Around): string => {
   const [exit, steps] = [shellQuote(exitFile), shellQuote(stepFile)]
   const own = (hook: string): string => ownPosix(hook, root)
   const body = hooks?.before ? `echo before >| ${steps} && ${own(hooks.before)} && echo 0 >| ${steps} && ${command}` : command
@@ -117,7 +139,9 @@ const posixLine = (command: string, { exitFile, stepFile, root, hooks }: Around)
     const after = `echo after $c >> ${steps}; ${own(hooks.after)}; a=$?`
     onExit = `c=$?; trap : INT TERM HUP; a=; ${hooks.always ? after : `if [ $c -eq 0 ]; then ${after}; fi`}; echo $c $a >| ${exit}`
   }
-  return `( trap ${shellQuote(onExit)} EXIT; trap 'exit ${STOPPED_EXIT_CODE}' INT TERM HUP; ${body} )`
+  // In the subshell, so that they end with the run.
+  const vars = env.length > 0 ? `export ${env.map(([name, value]) => `${name}=${shellQuote(value)}`).join(' ')}; ` : ''
+  return `( trap ${shellQuote(onExit)} EXIT; trap 'exit ${STOPPED_EXIT_CODE}' INT TERM HUP; ${vars}${body} )`
 }
 
 /**
@@ -139,8 +163,10 @@ export const scriptCommand = (line: string, root: string, shell: ShellSyntax): s
  * PowerShell: `finally` also runs on Ctrl+C, and the code stays 130 unless the command got to its end. The after
  * command runs there, and its own failure is caught, so that the exit file is always written.
  */
-const powershellLine = (command: string, { exitFile, stepFile, root, hooks }: Around): string => {
+const powershellLine = (command: string, { exitFile, stepFile, root, hooks, env = [] }: Around): string => {
   const [steps, home] = [powershellQuote(stepFile), goPowershell(root)]
+  // The terminal is the run's own: they stay in it, as PowerShell 5 has no way to set them for one command.
+  const vars = env.map(([name, value]) => `$env:${name} = ${powershellQuote(value)}; `).join('')
   const body = hooks?.before
     ? `[IO.File]::WriteAllText(${steps}, 'before'); ${home}; ${ownPowershell(hooks.before)}; ` +
       `if ($hook -ne 0) { $code = $hook } else { [IO.File]::WriteAllText(${steps}, '0'); ${command}; $code = $LASTEXITCODE }`
@@ -151,7 +177,7 @@ const powershellLine = (command: string, { exitFile, stepFile, root, hooks }: Ar
     ;[start, after, saved] = [` $after = '';`, hooks.always ? `${run}; ` : `if ($code -eq 0) { ${run} }; `, '"$code$after"']
   }
   return (
-    `& { $code = ${STOPPED_EXIT_CODE};${start} try { $global:LASTEXITCODE = 0; ${body} } catch { $code = 1; throw } ` +
+    `& { $code = ${STOPPED_EXIT_CODE};${start} try { $global:LASTEXITCODE = 0; ${vars}${body} } catch { $code = 1; throw } ` +
     `finally { ${after}[IO.File]::WriteAllText(${powershellQuote(exitFile)}, ${saved}) } }`
   )
 }

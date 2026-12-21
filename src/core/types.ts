@@ -81,6 +81,8 @@ export type BuildInfo = {
   error: string | null
   /** When Gradle last listed the tasks (ms), or null. */
   listedAt: number | null
+  /** Maven: why a run's JVM options go through JAVA_TOOL_OPTIONS (core/run-options.ts). */
+  jvmNote?: string
 }
 
 export type WorkspaceInfo = { id: string; name: string; path: string }

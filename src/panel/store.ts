@@ -5,7 +5,7 @@ import type { DebugState, StepKind } from '../core/debug'
 import type { ViewRequest } from '../core/filter'
 import type { Hooks } from '../core/hooks'
 import { ALL_BREAKPOINTS, type OpenVariables } from './debug-view'
-import type { BuildInfo, RunnerState, ScanResult, ScriptProject } from '../core/types'
+import type { BuildInfo, RunnerState, RunTool, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running' | 'debug'
 
@@ -30,7 +30,7 @@ export type PanelState = {
   editorAt: string | null
   /** The saved command whose delete button waits for a second click. */
   asking: string | null
-  /** The key of the row whose before / after editor is open, or null. */
+  /** The key of the row whose run options editor is open, or null. */
   hooksAt: string | null
   /** How long builds took, or null while the setting is off. */
   times: BuildTimes | null
@@ -292,12 +292,21 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     /** What runs before and after a row's task, if anything. */
     hooksOf: (key: string): Hooks | undefined => {
       const found = state.runner.hooks.find((one) => one.key === key)
-      return found && { before: found.before, after: found.after, always: found.always }
+      if (!found) return undefined
+      // All of it: the editor shows the options too, and saves what it shows.
+      const { key: _key, ...hooks } = found
+      return hooks
     },
     /** The folder of a row's worktree: its section's, else the focused one's. Empty when it is not known. */
     folderOf: (key: string): string =>
       (state.runner.sections.find(({ rows }) => rows.some((row) => row.key === key)) ?? state.scan?.workspace)?.path ?? '',
-    /** Shows the before / after editor under a row; null hides it. */
+    /** What a row's run options editor offers: its tool, and for Maven why JVM options go through JAVA_TOOL_OPTIONS. */
+    kindOf: (key: string): { tool: RunTool; jvmNote: string | null } => {
+      const tool = (/^(gradle|maven|shell):/.exec(key)?.[1] ?? 'gradle') as RunTool
+      const build = state.scan?.builds.find((one) => key.startsWith(`${one.id}::`) || key.startsWith(`${one.id}|:`))
+      return { tool, jvmNote: build?.jvmNote ?? null }
+    },
+    /** Shows the run options editor under a row; null hides it. */
     showHooks: (hooksAt: string | null) => patch({ hooksAt }),
     /** Saves what runs before and after a row's task, and closes the editor; answers with why it could not. */
     saveHooks: async (key: string, hooks: Hooks): Promise<string | null> => {

@@ -50,8 +50,7 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
     ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(saved.id)}"`) +
       askButton('trash', 'command-remove', `Delete ${name}`, `data-id="${esc(saved.id)}"`, deleting, 'Delete?')
     : ''
-  // A script can chain commands itself.
-  const around = (!run || finished) && project.tool !== 'shell' ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
+  const around = !run || finished ? hooksButton(hooks, label, `data-key="${esc(key)}"`) : ''
   const progress = run && outcome !== 'success' ? whereOf(run) : null
   const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
   const icon = run ? stateIcon(outcome) : saved || project.tool === 'shell' ? ICONS.terminal : ICONS.task

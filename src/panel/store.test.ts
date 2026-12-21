@@ -236,9 +236,9 @@ test('the folder before and after commands run from: that of the row\'s worktree
   assert.equal(store.folderOf('gradle:/shop|:web::dev'), '/shop')
 })
 
-test('the before / after editor: opens under a row, closes once saved, keeps a refusal to show', async () => {
+test('the run options editor: opens under a row with all it saved, closes once saved, keeps a refusal to show', async () => {
   const key = `${WEB}::dev`
-  const hooks = { before: 'up', after: 'down', always: true }
+  const hooks = { before: 'up', after: 'down', always: true, env: [{ name: 'DB_URL', value: 'jdbc:h2:mem' }], profiles: 'dev', jvm: '-Xmx1g', args: '--port=1' }
   const saved: RunnerState = { ...EMPTY, hooks: [{ key, ...hooks }] }
   const { calls, request } = fakeBridge({ 'hooks.save': saved })
   const store = createStore(request, () => undefined)

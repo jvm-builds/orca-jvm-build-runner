@@ -185,7 +185,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   'hooks-edit': (el) => {
     const key = el.dataset.key ?? ''
     if (store.get().hooksAt === key) return store.showHooks(null)
-    hooksBox.open(key, store.hooksOf(key), store.folderOf(key))
+    hooksBox.open(key, store.hooksOf(key), store.folderOf(key), store.kindOf(key))
     store.showHooks(key)
     hooksBox.start()
   },

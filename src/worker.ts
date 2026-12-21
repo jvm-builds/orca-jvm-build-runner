@@ -9,7 +9,8 @@ import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
 import type { DebugState } from './core/debug'
 import type { DebugMove } from './core/debug-keys'
 import { trimForPanel } from './core/filter'
-import { cleanScript, scriptCommand, stopsGently, terminalLine } from './core/hooks'
+import { cleanScript, hookCommands, scriptCommand, scriptHooks, stopsGently, terminalLine, type Hooks } from './core/hooks'
+import { runSetup, type RunSetup } from './core/run-options'
 import { isFinished, nameOf, noticesOf } from './core/run-status'
 import { scriptKey } from './core/runner-state'
 import { scriptsRoot } from './core/scripts'
@@ -28,6 +29,7 @@ import { createCommandHelp } from './services/command-help'
 import { commandsOf, createCommands } from './services/commands'
 import { createExitFiles } from './services/exit-files'
 import { createFavorites } from './services/favorites'
+import { createInitScript } from './services/gradle-init'
 import { createHooks } from './services/hooks'
 import { createDebugger } from './services/debugger'
 import { createJavaFiles } from './services/java-files'
@@ -217,12 +219,35 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
    * The command line of a run, with the build and the settings of now: a restart follows a changed setting.
    * With a `stepFile`, a command of several steps saves there how many are done.
    */
-  const commandFor = ({ target, script, line }: Job, settings: Settings, stepFile?: string): string => {
+  const commandFor = ({ target, script, line }: Job, settings: Settings, stepFile?: string, options: readonly string[] = []): string => {
     const root = scriptsRoot(target.buildId)
     if (root !== null) return scriptCommand(line ?? '', root, settings.shell)
     const build = scanner.build(target.buildId)
     const steps = line ? stepsOf(line) : [taskWords(build, target.module, script, settings.alsoMake)]
-    return buildCommand(build.dir, programFor(build, settings), steps, settings.shell, settings[build.tool].args, stepFile)
+    return buildCommand(build.dir, programFor(build, settings), steps, settings.shell, [...settings[build.tool].args, ...options], stepFile)
+  }
+
+  const initScript = createInitScript()
+
+  /**
+   * What each run of this start of the worker typed, options included, so that an agent gets the output without the
+   * values of the options. Never saved: after a restart, it is made again with the options of now.
+   */
+  const typedCommands = new Map<string, string>()
+  const typedOf = async (run: RunEntry): Promise<string> => {
+    const known = typedCommands.get(run.id)
+    if (known) return known
+    try {
+      return commandFor(run, await readSettings(orca), undefined, setupOf(run, await hooks.find(run.key)).args)
+    } catch {
+      return run.command
+    }
+  }
+
+  /** What the options of a row give its run: variables for its terminal, and words for each step of its tool. */
+  const setupOf = (job: Job, hooks: Hooks | undefined): RunSetup => {
+    const build = scriptsRoot(job.target.buildId) === null ? scanner.build(job.target.buildId) : null
+    return runSetup(hooks, job.tool, { initScript, ...(build?.tool === 'maven' ? { maven: build.jvm } : {}) })
   }
 
   /** The folder hooks run in: the worktree's. */
@@ -236,9 +261,10 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   const start = async (job: Job, quiet = false): Promise<void> => {
     const settings = await readSettings(orca)
     const around = await hooks.find(job.key)
+    const setup = setupOf(job, around)
     const id = exits.create()
-    const line = terminalLine(commandFor(job, settings, exits.stepPath(id)), {
-      exitFile: exits.path(id), stepFile: exits.stepPath(id), root: await rootOf(job), shell: settings.shell, ...(around ? { hooks: around } : {})
+    const line = terminalLine(commandFor(job, settings, exits.stepPath(id), setup.args), {
+      exitFile: exits.path(id), stepFile: exits.stepPath(id), root: await rootOf(job), shell: settings.shell, env: setup.env, ...(around ? { hooks: around } : {})
     })
     const { terminalId } = await orca.host.call('terminal.create', {
       workspaceId: job.workspaceId,
@@ -246,7 +272,10 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
       command: line
     })
     const now = Date.now()
-    await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now, ...(around ? { hooks: around } : {}) })
+    typedCommands.set(id, commandFor(job, settings, undefined, setup.args))
+    // Without the options: what a run keeps is shown to agents, and values may be secrets.
+    const commands = hookCommands(around)
+    await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now, ...(commands ? { hooks: commands } : {}) })
     // A command typed to run once is not remembered.
     if (!job.line || savedId(job.script)) await favorites.count(job.key, now)
     if (!quiet && (await workspaces.isHere(job).catch(() => true))) await focusQuietly(orca, terminalId)
@@ -448,7 +477,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 
   const agents = startAgentServer(
     cacheDir(),
-    createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent }, agentWaitMs),
+    createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent, typed: typedOf }, agentWaitMs),
     (message) => orca.log(message)
   )
 
@@ -522,8 +551,9 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   moveCommand('debug-step-out', 'out')
   moveCommand('debug-resume', 'resume')
 
-  orca.panels.handle('hooks.save', async ({ key, before, after, always }) => {
-    await hooks.set(key, { before, after, always })
+  orca.panels.handle('hooks.save', async ({ key, before, after, always, env, profiles, jvm, args }) => {
+    const given = { before, after, always, env, profiles, jvm, args }
+    await hooks.set(key, scriptsRoot(key) === null ? given : scriptHooks(given))
     return publish()
   })
 

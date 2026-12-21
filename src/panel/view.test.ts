@@ -391,12 +391,21 @@ test('a task with hooks: a mark, the full command in its tooltip, and the editor
   const html = renderBody(state({ runner: { ...runner, runs: [], hooks: [{ key, ...hooks }] }, hooksAt: key }))
   assert.match(html, /c-row_name">dev<\/span><span class="c-row_hooks" title="Before: docker compose up -d db\nAfter, also/)
   assert.ok(html.includes('Before: docker compose up -d db\ngradlew :web:dev\nAfter, also when it fails or is stopped: docker compose down'))
-  assert.match(html, /data-action="hooks-edit" data-key="gradle:\/repo\|:web::dev" title="Before \/ after dev \(:web\)…" aria-label="[^"]*">/)
+  assert.match(html, /data-action="hooks-edit" data-key="gradle:\/repo\|:web::dev" title="Run options of dev \(:web\)…" aria-label="[^"]*">/)
   assert.match(html, /class="c-row_btn is-set" data-action="hooks-edit"/)
   assert.equal(html.split('<div data-hooks></div>').length, 2)
   // No marks elsewhere; while a task runs, its hooks cannot be changed.
   assert.equal(html.split('c-row_hooks').length, 2)
   assert.ok(!renderBody(state()).includes('data-action="hooks-edit" data-key="gradle:/repo|:web::dev"'))
+})
+
+test('the options of a task show in its tooltip, values included, and light its button', () => {
+  const key = `${WEB}::dev`
+  const hooks = { before: '', after: '', always: false, env: [{ name: 'DB_URL', value: 'jdbc:h2:mem' }], profiles: 'dev,local', jvm: '-Xmx1g', args: '--port=1' }
+  const html = renderBody(state({ runner: { ...runner, runs: [], hooks: [{ key, ...hooks }] } }))
+  assert.ok(html.includes('gradlew :web:dev\nEnvironment: DB_URL=jdbc:h2:mem\nSpring profiles: dev,local\nJVM options: -Xmx1g\nProgram arguments: --port=1'))
+  assert.match(html, /aria-label="Has run options"/)
+  assert.match(html, /class="c-row_btn is-set" data-action="hooks-edit"/)
 })
 
 test('a run in its before or after command says so; a failed after command shows at the end of its row', () => {
@@ -415,7 +424,7 @@ test('a run that an agent started is marked in every tab', () => {
   }
 })
 
-test('scripts stand above the builds, without before / after commands', () => {
+test('scripts stand above the builds, with run options of their own', () => {
   const id = 'shell:/repo'
   const saved = { id: 'abcdefgh1', name: 'Start <DB>', line: 'db up && db seed' }
   const node = { name: 'My scripts', path: id, relPath: '.', tool: 'shell' as const, target: { buildId: id, module: '' }, scripts: [] }
@@ -424,7 +433,7 @@ test('scripts stand above the builds, without before / after commands', () => {
   const html = withNode([{ name: '@abcdefgh1', command: saved.line, saved }])
   assert.match(html, /Run Start &lt;DB&gt; \(My scripts\)/)
   assert.match(html, /c-row_desc">db up &amp;&amp; db seed</)
-  assert.ok(!html.includes('Before / after Start'))
+  assert.ok(html.includes('title="Run options of Start &lt;DB&gt; (My scripts)…"'))
   // A search only shows those it matches.
   assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'lint' }).includes('My scripts'))
   assert.ok(withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'seed' }).includes('My scripts'))

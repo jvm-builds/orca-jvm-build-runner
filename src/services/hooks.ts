@@ -2,8 +2,22 @@
 // They only come from the panel: nothing in a repository can add one.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { cleanHooks, MAX_HOOK, type HookEntry, type Hooks } from '../core/hooks'
+import { cleanOptions } from '../core/run-options'
 import { expandKey, shareKey, type Worktree } from '../core/worktrees'
 import { createCell } from './cell'
+
+/** Options as a terminal takes them, or none of them. */
+const fineOptions = ({ env, profiles, jvm, args }: HookEntry): boolean => {
+  const texts = [profiles, jvm, args]
+  if (!texts.every((one) => one === undefined || typeof one === 'string')) return false
+  if (env !== undefined && !(Array.isArray(env) && env.every((one) => typeof one?.name === 'string' && typeof one.value === 'string'))) return false
+  try {
+    cleanOptions({ env, profiles, jvm, args })
+    return true
+  } catch {
+    return false
+  }
+}
 
 const asEntries = (raw: unknown): HookEntry[] =>
   Array.isArray(raw)
@@ -15,7 +29,8 @@ const asEntries = (raw: unknown): HookEntry[] =>
           typeof one.always === 'boolean' &&
           one.before.length <= MAX_HOOK &&
           one.after.length <= MAX_HOOK &&
-          !/[\r\n]/.test(one.before + one.after)
+          !/[\r\n]/.test(one.before + one.after) &&
+          fineOptions(one)
       )
     : []
 
@@ -50,7 +65,9 @@ export const createHooks = (orca: OrcaWorkerApi, worktrees: () => Promise<Worktr
     find: async (key: string): Promise<Hooks | undefined> => {
       const [list, all] = await Promise.all([cell.get(), worktrees()])
       const found = shareAll(list, all).find((one) => one.key === shareKey(key, all))
-      return found && { before: found.before, after: found.after, always: found.always }
+      if (!found) return undefined
+      const { key: _key, ...hooks } = found
+      return hooks
     },
     /** Saves them; both commands empty forgets them. Throws on what cannot be typed into a terminal. */
     set: async (key: string, hooks: Hooks): Promise<void> => {

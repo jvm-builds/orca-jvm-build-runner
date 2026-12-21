@@ -82,7 +82,7 @@ test('notes: tasks Gradle did not list, and names that run in several modules', 
 
 const goal = (name: string, ...paths: string[]) => [name, { task: task(name), paths: new Set(paths) }] as const
 const JAVA: MavenBuild = {
-  tool: 'maven', id: 'maven:/r', dir: '/r', name: 'shop', relPath: '.', wrapperDir: null, tasks: {}, missing: [], profiles: ['dev', 'e2e'],
+  tool: 'maven', id: 'maven:/r', dir: '/r', name: 'shop', relPath: '.', wrapperDir: null, tasks: {}, missing: [], profiles: ['dev', 'e2e'], jvm: { kind: 'argLine', argLine: '' },
   modules: ['app', 'core', 'libs/pricing', 'libs/stock'].map((path) => ({ path, name: `shop-${path.split('/').pop()}`, dir: `/r/${path}`, relPath: path, pom: `/r/${path}/pom.xml`, below: [], profile: null })),
   goals: new Map([goal('exec:java', 'core'), goal('flyway:info', 'app', 'core'), goal('spring-boot:run', 'app'), goal('versions:set', '', 'app', 'core', 'libs/pricing', 'libs/stock'), goal('site:run', '')])
 }

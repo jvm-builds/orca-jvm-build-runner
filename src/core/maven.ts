@@ -4,6 +4,7 @@
 import { buildId, type MavenBuild, type MavenModule, type ModuleTasks, type Task } from './build'
 import { baseName, findWrapperDir, foldersBelow, join, normalize, parentOf, relativeTo, type FsPort } from './folders'
 import { compareTasks, MAIN_PHASES } from './maven-words'
+import type { MavenJvm } from './run-options'
 import { wrapperFiles } from './tools'
 import { allAt, parseXml, textAt, type XmlNode } from './xml'
 
@@ -24,6 +25,8 @@ type Plugin = {
   /** False when the modules below do not get it. */
   inherited: boolean
   executions: { id: string; phase: string; goals: string[] }[]
+  /** The values its <configuration> gives directly, such as <argLine>. */
+  config: Record<string, string>
 }
 
 export type Pom = {
@@ -53,7 +56,8 @@ const asPlugin = (node: XmlNode): Plugin => ({
     // An empty one means that no phase runs it.
     phase: textAt(one, 'phase') === '' ? 'none' : textOf(one, 'phase'),
     goals: allAt(one, 'goals', 'goal').map((goal) => goal.text.trim())
-  }))
+  })),
+  config: Object.fromEntries(allAt(node, 'configuration').flatMap((one) => one.children.filter((child) => child.children.length === 0).map((child) => [child.name, child.text.trim()])))
 })
 
 /** Whether a profile is on unless the command line says otherwise. */
@@ -140,9 +144,42 @@ const pluginsOf = (lineage: Lineage): Plugin[] => {
       artifactId,
       version: fill(all.find((one) => one.version)?.version ?? '', lineage),
       inherited: true,
+      // The nearest pom wins, and a plugin's own configuration wins over what manages it.
+      config: Object.assign({}, ...[...all].reverse().map((one) => one.config)) as Record<string, string>,
       executions: [...executions].map(([id, same]) => ({ id, phase: same.find((one) => one.phase)?.phase ?? '', goals: [...new Set(same.flatMap((one) => one.goals))] }))
     }
   })
+}
+
+/** The plugins that start a JVM, with the setting of theirs that takes JVM options, and the property that sets it. */
+const JVM_SETTINGS: Record<string, [setting: string, property: string]> = {
+  'maven-surefire-plugin': ['argLine', 'argLine'],
+  'maven-failsafe-plugin': ['argLine', 'argLine'],
+  'spring-boot-maven-plugin': ['jvmArguments', 'spring-boot.run.jvmArguments']
+}
+
+/** How JVM options reach a module (core/run-options.ts): what its poms give argLine, or why only JAVA_TOOL_OPTIONS can. */
+const jvmOf = (lineage: Lineage): MavenJvm => {
+  // Maven runs the tests without a word in the pom: what manages its plugin applies then too.
+  const tests = lineage.flatMap((pom) => pom.managed).filter((one) => JVM_SETTINGS[one.artifactId]?.[0] === 'argLine')
+  for (const { artifactId, config } of [...pluginsOf(lineage), ...tests]) {
+    const [setting, property] = JVM_SETTINGS[artifactId] ?? []
+    // A value in the pom wins over the command line's, unless it names the property as ${...}: Surefire fills @{argLine}
+    // from the pom's own property, not from the command line.
+    if (setting && Object.hasOwn(config, setting) && !config[setting].includes(`\${${property}}`)) return { kind: 'tool-options', why: `${artifactId} sets its own ${setting} in a pom` }
+    if (artifactId === 'jacoco-maven-plugin' && !config.propertyName) return { kind: 'tool-options', why: 'JaCoCo puts its agent in argLine' }
+  }
+  const own = lineage.find((pom) => Object.hasOwn(pom.properties, 'argLine'))?.properties.argLine ?? ''
+  const argLine = fill(own, lineage)
+  return argLine.includes('${') ? { kind: 'tool-options', why: 'argLine is set during the build' } : { kind: 'argLine', argLine }
+}
+
+/** One way for the whole build, as one command line runs all its modules. */
+const buildJvm = (all: readonly MavenJvm[]): MavenJvm => {
+  const blocked = all.find((one) => one.kind === 'tool-options')
+  if (blocked) return blocked
+  const lines = new Set(all.map((one) => (one.kind === 'argLine' ? one.argLine : '')))
+  return lines.size > 1 ? { kind: 'tool-options', why: 'its modules have argLines of their own' } : { kind: 'argLine', argLine: [...lines][0] ?? '' }
 }
 
 /** "spring-boot-maven-plugin" -> "spring-boot": what Maven calls a plugin that does not say otherwise. */
@@ -271,6 +308,7 @@ export const findMavenBuilds = (fs: FsPort, repository: Repository, workspaceRoo
       tasks,
       goals,
       profiles: [...new Set(files.flatMap(([, pom]) => load(pom)?.profiles ?? []))].sort(),
+      jvm: buildJvm(files.map(([, pom]) => jvmOf(lineageOf(pom)))),
       missing: [...missing].sort()
     }
   }

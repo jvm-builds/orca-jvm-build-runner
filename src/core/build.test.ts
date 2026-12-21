@@ -41,7 +41,7 @@ test('rows from the build files do not say which modules have a task: nobody kno
 
 const INFO = task('flyway:info')
 const JAVA: MavenBuild = {
-  tool: 'maven', id: 'maven:/ws/shop', dir: '/ws/shop', name: 'shop', relPath: 'shop', wrapperDir: null, profiles: [], missing: ['exec-maven-plugin'],
+  tool: 'maven', id: 'maven:/ws/shop', dir: '/ws/shop', name: 'shop', relPath: 'shop', wrapperDir: null, profiles: [], missing: ['exec-maven-plugin'], jvm: { kind: 'argLine', argLine: '' },
   modules: ['app', 'core'].map((path) => ({ path, name: `shop-${path}`, dir: `/ws/shop/${path}`, relPath: `shop/${path}`, pom: `/ws/shop/${path}/pom.xml`, below: [], profile: null })),
   tasks: { '': [...MAIN_PHASES], app: [...MAIN_PHASES, INFO], core: [...MAIN_PHASES] },
   goals: new Map([['flyway:info', { task: INFO, paths: new Set(['app']) }]])

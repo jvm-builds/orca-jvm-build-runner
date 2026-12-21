@@ -7,7 +7,7 @@ const goal = (name: string, ...paths: string[]) => [name, { task: { name, group:
 
 /** app and core, libs with two modules in it, and e2e, which only its profile brings. */
 const SHOP: MavenBuild = {
-  tool: 'maven', id: 'maven:/r', dir: '/r', name: 'shop', relPath: '.', wrapperDir: '/r', tasks: {}, profiles: ['e2e'], missing: [],
+  tool: 'maven', id: 'maven:/r', dir: '/r', name: 'shop', relPath: '.', wrapperDir: '/r', tasks: {}, profiles: ['e2e'], missing: [], jvm: { kind: 'argLine', argLine: '' },
   modules: [module('app'), module('core'), module('e2e', { profile: 'e2e' }), module('libs', { below: ['libs/pricing', 'libs/stock'] }), module('libs/pricing'), module('libs/stock')],
   goals: new Map([goal('flyway:info', 'app'), goal('versions:set', '', 'app', 'core', 'libs'), goal('jmh:run', 'libs/pricing', 'libs/stock'), goal('cucumber:run', 'e2e')])
 }

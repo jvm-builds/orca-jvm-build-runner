@@ -154,3 +154,38 @@ test('reads what a plugin says of itself: the first sentence of each goal, and n
   })
   assert.deepEqual([readPlugin('<plugin/>'), readPlugin('')], [null, null])
 })
+
+test('JVM options: through -DargLine with what the poms give it, else JAVA_TOOL_OPTIONS, and why', () => {
+  const jvmOf = (files: Record<string, string>, from?: Repository) => find(files, from)[0].jvm
+  const config = (more: string) => `<configuration>${more}</configuration>`
+  assert.deepEqual(jvmOf({ '/ws/shop/pom.xml': pom('shop') }), { kind: 'argLine', argLine: '' })
+  // A property of a parent, filled in; @{...} is Surefire's own, at run time.
+  assert.deepEqual(
+    jvmOf({
+      '/ws/shop/pom.xml': pom('shop', `${modules('app')}<properties><agent>-javaagent:x.jar</agent><argLine>@{jacoco} \${agent}</argLine></properties>`),
+      '/ws/shop/app/pom.xml': child('shop-app', 'shop', plugins(plugin('maven-surefire-plugin', config('<argLine>${argLine} -Xss4m</argLine>'))))
+    }),
+    { kind: 'argLine', argLine: '@{jacoco} -javaagent:x.jar' }
+  )
+  assert.deepEqual(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('maven-surefire-plugin', config('<argLine>-Xss4m</argLine>')))) }), {
+    kind: 'tool-options', why: 'maven-surefire-plugin sets its own argLine in a pom'
+  })
+  // Surefire fills @{argLine} from the pom's property: -DargLine would be lost.
+  assert.equal(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('maven-surefire-plugin', config('<argLine>@{argLine} -Xss4m</argLine>')))) }).kind, 'tool-options')
+  // What manages Surefire counts, as Maven runs the tests without a word in the pom.
+  assert.equal(jvmOf({ '/ws/shop/pom.xml': pom('shop', '<build><pluginManagement><plugins><plugin><artifactId>maven-failsafe-plugin</artifactId><configuration><argLine>-Xss4m</argLine></configuration></plugin></plugins></pluginManagement></build>') }).kind, 'tool-options')
+  assert.deepEqual(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('spring-boot-maven-plugin', config('<jvmArguments>-Xmx2g</jvmArguments>')))) }), {
+    kind: 'tool-options', why: 'spring-boot-maven-plugin sets its own jvmArguments in a pom'
+  })
+  assert.equal(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('spring-boot-maven-plugin', config('<jvmArguments>${spring-boot.run.jvmArguments} -Xmx2g</jvmArguments>')))) }).kind, 'argLine')
+  assert.deepEqual(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('jacoco-maven-plugin'))) }), { kind: 'tool-options', why: 'JaCoCo puts its agent in argLine' })
+  assert.equal(jvmOf({ '/ws/shop/pom.xml': pom('shop', plugins(plugin('jacoco-maven-plugin', config('<propertyName>jacoco</propertyName>')))) }).kind, 'argLine')
+  assert.deepEqual(jvmOf({ '/ws/shop/pom.xml': pom('shop', '<properties><argLine>${unknown}</argLine></properties>') }), { kind: 'tool-options', why: 'argLine is set during the build' })
+  assert.deepEqual(
+    jvmOf({
+      '/ws/shop/pom.xml': pom('shop', modules('app')),
+      '/ws/shop/app/pom.xml': child('shop-app', 'shop', '<properties><argLine>-Xss4m</argLine></properties>')
+    }),
+    { kind: 'tool-options', why: 'its modules have argLines of their own' }
+  )
+})

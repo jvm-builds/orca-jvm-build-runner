@@ -2,6 +2,7 @@
 // Turns a build into the panel's nodes. gradle.ts and maven.ts find the builds.
 import { joinSteps, savedScript, stepsOf } from './command-line'
 import { compareTasks, placeWords } from './maven-words'
+import type { MavenJvm } from './run-options'
 import type { BuildInfo, SavedCommand, ScriptInfo, ScriptProject, Tool } from './types'
 
 /** `everywhere`: every module has it by nature, so rows need not say how many do. */
@@ -56,6 +57,8 @@ export type MavenBuild = Build & {
   profiles: string[]
   /** Plugins whose goals are not known, as Maven has not downloaded them yet. */
   missing: string[]
+  /** How a run's JVM options reach its app and tests. */
+  jvm: MavenJvm
 }
 
 export type BuildDef = GradleBuild | MavenBuild
@@ -146,5 +149,6 @@ export const buildInfo = (build: BuildDef, state: Pick<BuildInfo, 'tasks' | 'sta
   wrapperDir: build.wrapperDir,
   moduleCount: build.modules.length,
   missing: build.tool === 'maven' ? build.missing : [],
+  ...(build.tool === 'maven' && build.jvm.kind === 'tool-options' ? { jvmNote: build.jvm.why } : {}),
   ...state
 })

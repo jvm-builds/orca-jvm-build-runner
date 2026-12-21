@@ -28,8 +28,9 @@ With **General: Palette** set to `IDEA`:
 - ⚡ **Or in one click**: click a task to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔗 **Your own commands**: chain tasks with `&&`, with completion over everything the build can run, and keep them under a name
 - 📜 **Your own scripts**, next to the builds: give any command a name, such as one that starts or stops a local server
-- 🪝 **Before and after**: a command of yours before a task (`docker compose up -d db`) and after it (`docker compose down`),
-  on success or every time
+- 🪝 **Run options**, as IntelliJ's run configurations have them: environment variables, Spring profiles, JVM options and
+  program arguments for the app a task starts, and a command of yours before it (`docker compose up -d db`) and after it
+  (`docker compose down`), on success or every time
 - 🐞 **Debugger**: connect to a running Java app, stop it at a line and look at its variables, without leaving Orca: see
   [Debugging](#debugging)
 - ✅ **Every run followed to its end**: its name green while it runs and once it passed, red once it failed, with ✓, ✗ and
@@ -92,7 +93,7 @@ Hover a row for its actions:
 | ■ | Stop a running task: close its terminal |
 | ☆ / ★ | Pin to / unpin from the Frequent tab |
 | ✎ / 🗑 | Change or delete a command or script of your own (deleting takes a second click) |
-| ─●─ | Before / after: commands that run before or after the task (see [Before and after a task](#before-and-after-a-task)) |
+| ─●─ | Run options: commands before or after the task, and the options of its app (see [Run options](#run-options)) |
 
 <kbd>Esc</kbd> clears the search box. The panel refreshes when you switch workspace or branch, and when you open or close terminals.
 
@@ -208,19 +209,29 @@ Command  server-stop.bat
 - The rest is as for a command of your own: ▶ ■ ⟳, run counts, notifications, the status bar, and all worktrees of the
   project share it. A new one is pinned, so it shows in the Frequent tab.
 - `&&` is your shell's own here: the panel names no steps. A script has no commands before or after it, as it can chain
-  them itself.
+  them itself, but **Run options…** gives it environment variables and Spring profiles.
 - They only come from what you type here: the plugin looks for none, so no `package.json` or `Makefile`.
 - They show where there is a Gradle or Maven build.
 
-### Before and after a task
+### Run options
 
-**Before / after…** (─●─) on a row, a task or a command of your own, opens two fields:
+**Run options…** (─●─) on a row, a task or a command of your own, opens what runs around the task, and what its app
+gets:
 
 ```text
-Before  docker compose up -d db
-After   docker compose down
+Before                 docker compose up -d db
+After                  docker compose down
 [x] Also when it fails or is stopped
+Environment variables  DB_URL=jdbc:postgresql://localhost/shop
+                       JAVA_HOME=C:\Java\jdk-21
+Spring profiles        dev,local
+JVM options            -Xmx1g -Dfeature.x=on
+Program arguments      --server.port=8081
 ```
+
+Any field can stay empty. Both commands and all options empty, or **Remove**, takes them away.
+
+**Before and after.**
 
 - **Before** runs first. If it fails, the task does not start.
 - **After** runs once the task succeeded. With **Also when it fails or is stopped**, it runs every time: after a failure,
@@ -228,8 +239,8 @@ After   docker compose down
 - Both run in the task's terminal, from the worktree's folder, which is not the build's when the build is in a subfolder.
   The editor shows that folder, so that you can write paths from there.
   Write them as you would in that terminal: **Terminal: Shell syntax** says which shell it is.
-- The row and the status bar say which one runs: `before · docker compose up -d db`. A row with them shows ─●─ next to its
-  name, and its tooltip gives the whole command.
+- The row and the status bar say which one runs: `before · docker compose up -d db`. A row with run options shows ─●─ next
+  to its name, and its tooltip gives the whole command and every option.
 - The task's own exit code says whether it failed. A failed after command is told apart: at the end of the row
   (`✓ 2m 13s · after ✗ exit 1`).
 - Each of the three has its own notification when it ends, with the time it took: `✅ bootRun · before`, `✅ bootRun`,
@@ -238,10 +249,35 @@ After   docker compose down
 - ■ on a task whose after command runs every time types Ctrl+C in its terminal, waits for the after command to end
   (30 seconds at most), then closes the terminal. ⟳ does the same before it starts the task again. A terminal you close
   yourself may not leave the after command time to run.
-- They belong to the project, like pins: set once, they run in all its worktrees. Both fields empty, or **Remove**, takes
-  them away. A command typed to run once has none.
-- They only come from what you type here: no file of a repository can add a command to a click.
-- Gradle and Maven alike.
+
+**The app's options.** Nothing depends on a task's name: each option goes where every task that starts a JVM finds it, the
+app (`bootRun`, `run`, `spring-boot:run`) and its tests alike. A command of several steps gives them to each step.
+
+- **Environment variables** and **Spring profiles** (as `SPRING_PROFILES_ACTIVE`) are set in the run's terminal, before
+  anything runs: the before and after commands see them too. They work with any tool and task, and `JAVA_HOME` there
+  changes the Java the run uses.
+- **Gradle**: JVM options and program arguments go through an init script of the plugin (`-I`), which adds them to every
+  task that starts a JVM, as IntelliJ does, without a change to the build files. Arguments go to `JavaExec` tasks only, such
+  as `bootRun` and `run`: tests have none.
+- **Maven**: JVM options go to `spring-boot:run` as `-Dspring-boot.run.jvmArguments`, and to the tests as `-DargLine`,
+  after what the poms already give `argLine`, which `-DargLine` would replace. Program arguments go as
+  `-Dspring-boot.run.arguments` and `-Dexec.args`.
+- When the poms would not let JVM options through, they go through `JAVA_TOOL_OPTIONS` instead, which every JVM reads,
+  Maven's own too, and each prints `Picked up JAVA_TOOL_OPTIONS`. The editor says when, and why: a pom gives Surefire,
+  Failsafe or Spring Boot an `argLine` or `jvmArguments` of its own (one that names `${argLine}` lets them through, not
+  `@{argLine}`), JaCoCo puts its agent in `argLine`, or the modules have different ones.
+- A plugin configured in a pom with arguments of its own (`<arguments>`) keeps them: Maven gives the pom's precedence.
+  The same goes for `exec:java`, which runs in Maven's own JVM: JVM options do not reach it.
+- **Scripts** have environment variables and Spring profiles only: they set them in the script's terminal.
+- The values are typed into the run's terminal, where they show, and kept with the run options. They show in tooltips and
+  in the editor. Agents see neither the options nor the values: what they read of a run's output starts after the line
+  the plugin typed.
+- The options of Gradle's or Maven's own JVM (`org.gradle.jvmargs`, `MAVEN_OPTS`) are no app options: they stay in
+  **Extra arguments**, or the environment.
+
+They belong to the project, like pins: set once, they apply in all its worktrees. A command typed to run once has none.
+They only come from what you type here: no file of a repository can add a command to a click. Gradle and Maven alike,
+except where said.
 
 ### Agent mode
 
@@ -258,7 +294,7 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
 
 - **Start a new agent** after you install or update the plugin, or change that setting: one that was already there may not
   see the tools. A `claude` you type in a terminal yourself does not get them.
-- Their runs are like yours: a terminal of their own, the commands before and after, notifications, run counts and ■. A
+- Their runs are like yours: a terminal of their own, the run options, notifications, run counts and ■. A
   small robot next to the name marks them. They run in the agent's worktree, and Orca stays where you are.
 - The agent gets the exit code, the time it took, the step that failed and the end of the output: 60 lines at most. After
   45 seconds it is told that the task still runs, and can ask again.
@@ -478,9 +514,13 @@ terminal saves the command's exit code to a small file when it ends, however it 
 ( trap 'echo $? >| <cache>/runs/<id>' EXIT; trap 'exit 130' INT TERM HUP; cd <build> && ./gradlew build )
 ```
 
-With commands [before and after](#before-and-after-a-task) it, the line runs the before command first, and the after
+With commands [before and after](#run-options) it, the line runs the before command first, and the after
 command in the EXIT trap, before it saves the codes of both: the task's alone says whether it failed. Each runs through
 `eval`, so that a typo fails that command alone. During the after command, Ctrl+C only stops that command.
+
+The environment variables of [run options](#run-options) are exported in the subshell, before anything runs, so that they
+end with the run. PowerShell sets them with `$env:NAME = '…'`, in the run's own terminal, as PowerShell 5 has no way to
+set them for one command.
 
 PowerShell does the same with `try { … } finally { … }`, and runs a hook as a script block. While tasks run, the worker
 looks for their files once a second; nothing is read from your terminals for that. Between the steps of a command, the line also
@@ -505,6 +545,7 @@ or logged.
 **Files it keeps.** In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under
 `orca-jvm-build-runner`: `runs/` holds the exit codes and steps, deleted once the run ended, and `tasks/` what Gradle or
 Maven answered, one file per build, deleted after 90 days, and `agent/` the script for agents, with the port and the token.
+`gradle/` holds the init script for [run options](#run-options), written again at each start.
 When Gradle failed, only that it did is kept, not what it printed. You can delete the folder at any time: Gradle's tasks are then listed anew.
 
 ## 🔐 Permissions
@@ -516,7 +557,7 @@ When Gradle failed, only that it did is kept, not what it printed. You can delet
 | `terminal:send` | Open a terminal that runs the task, and close it on stop or restart; type Ctrl+C in it first when its after command runs every time |
 | `terminal:read` | Give an agent the end of the output of a run it asked about. Never used while **Agents: Let agents run tasks** is off |
 | `notifications:show` | Tell you when a task, or a command before or after it, finished, when an agent restarted a run of yours, and when the debugger paused your app |
-| `storage:own` | Keep runs, run counts, pins, your commands and scripts, what runs before and after tasks, the builds not to load automatically, and the connections and breakpoints of the debugger |
+| `storage:own` | Keep runs, run counts, pins, your commands and scripts, the run options of tasks, the builds not to load automatically, and the connections and breakpoints of the debugger |
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
@@ -572,7 +613,8 @@ src/
     exit-files.ts         the files exit codes are saved to
     favorites.ts          pins and run counts, kept once per project
     commands.ts           the saved commands and scripts, kept once per project
-    hooks.ts              the commands before and after tasks, kept once per project
+    hooks.ts              the run options of tasks, kept once per project
+    gradle-init.ts        the Gradle init script that gives JVM options and arguments to the tasks that start a JVM
     agent-server.ts       how agents reach the plugin: a local server, and the script Orca starts for each
     agent-tools.ts        the tools agents get: list, run, restart, stop and status
     command-help.ts       what the command editor knows of a build's tasks
@@ -597,7 +639,8 @@ src/
     build-log.ts          finds builds in Gradle's logs
     build-times.ts        how long they took, by day and worktree
     run-status.ts         how a run ended, where it is, notification text
-    hooks.ts              the line typed into the terminal: commands before and after the task, scripts, saving the exit code
+    hooks.ts              the line typed into the terminal: commands before and after the task, variables, scripts, saving the exit code
+    run-options.ts        the app's options: environment variables, Spring profiles, JVM options, arguments, and where each goes
     scripts.ts            the node that holds the scripts of a worktree
     runnables.ts          what an agent can run by its name, and the closest names
     run-report.ts         what an agent is told about a run, with the end of its output
@@ -632,7 +675,7 @@ src/
     store.ts              panel state and actions (no DOM)
     editor.ts             the command editor's state and actions (no DOM)
     editor-box.ts         draws the command editor and reads its keys
-    hooks-box.ts          draws the before / after editor of a row
+    hooks-box.ts          draws the run options editor of a row
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
   fixtures/               sample builds and helpers for the tests

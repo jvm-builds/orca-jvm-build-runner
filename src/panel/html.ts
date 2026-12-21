@@ -21,19 +21,19 @@ export const askButton = (icon: IconName, action: string, label: string, data: s
 export const listAllButton = (tool: Tool, buildId: string, text = `List all ${tool === 'gradle' ? 'tasks' : 'goals'}`): string =>
   `<button class="c-link_btn" data-action="tasks-refresh" data-build="${esc(buildId)}" title="Runs this build's ${TOOLS[tool].label}: only do it for code you trust.">${text}</button>`
 
-/** Shows, next to a row's name, that commands run before or after it. */
+/** Shows, next to a row's name, that it has run options: commands before or after it, or options of its app. */
 export const hooksMark = (hooks: Hooks | undefined): string =>
-  hooks ? `<span class="c-row_hooks" title="${esc(hooksText(hooks).join('\n'))}" aria-label="Has commands before or after it">${ICONS.hooks}</span>` : ''
+  hooks ? `<span class="c-row_hooks" title="${esc(hooksText(hooks).join('\n'))}" aria-label="Has run options">${ICONS.hooks}</span>` : ''
 
 /** Shows, next to a row's name, that an agent started its run. */
 export const agentMark = (run: RunEntry | undefined): string =>
   run?.agent ? `<span class="c-row_agent" title="Started by an agent" aria-label="Started by an agent">${ICONS.agent}</span>` : ''
 
-/** The button that opens the before / after editor of a row, lit when it has some. */
+/** The button that opens the run options editor of a row, lit when it has some. */
 export const hooksButton = (hooks: Hooks | undefined, name: string, data: string, extra = ''): string =>
-  iconButton('hooks', 'hooks-edit', `Before / after ${name}…`, data, [extra, hooks ? 'is-set' : ''].filter(Boolean).join(' '))
+  iconButton('hooks', 'hooks-edit', `Run options of ${name}…`, data, [extra, hooks ? 'is-set' : ''].filter(Boolean).join(' '))
 
-/** Where main.ts puts the before / after editor of a row. */
+/** Where main.ts puts the run options editor of a row. */
 export const hooksSlot = (key: string, at: string | null): string => (key === at ? '<div data-hooks></div>' : '')
 
 export const empty = (title: string, hint: string): string =>

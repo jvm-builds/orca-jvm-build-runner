@@ -62,3 +62,15 @@ test('the output of a script starts after the line that was typed', () => {
     assert.equal(outputOf([...rows, 'seeded 3 rows'], { id: 'abcdefgh1', command }), 'seeded 3 rows', String(width))
   }
 })
+
+test('with options, the typed line goes, and the values in it with it', () => {
+  const command = './gradlew :app:bootRun -I /cache/gradle/run-options.gradle'
+  const env = [['DB_URL', 'jdbc:secret'], ['JVM_BUILD_RUNNER_OPTIONS', '{"jvm":["-Xmx1g"],"args":[]}']] as const
+  for (const shell of ['posix', 'powershell'] as const) {
+    const typed = terminalLine(command, { exitFile: '/cache/runs/abcdefgh1', stepFile: '/cache/runs/abcdefgh1.step', root: '/ws', shell, env })
+    for (const width of [40, 57, 80, 300]) {
+      const rows = typed.match(new RegExp(`.{1,${width}}`, 'g')) ?? []
+      assert.equal(outputOf([...rows, 'Started ShopApplication'], { id: 'abcdefgh1', command }), 'Started ShopApplication', `${shell} ${width}`)
+    }
+  }
+})

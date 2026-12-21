@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { cleanHooks, cleanScript, hooksText, parseExit, parseProgress, scriptCommand, terminalLine, type Around } from './hooks'
+import { cleanHooks, cleanScript, hookCommands, hooksText, parseExit, parseProgress, scriptCommand, scriptHooks, terminalLine, type Around } from './hooks'
 
 const plain = (shell: Around['shell'], exitFile = '/cache/runs/a1'): Around => ({ exitFile, stepFile: `${exitFile}.step`, root: '/ws', shell })
 
@@ -93,4 +93,26 @@ test('a script runs from the worktree, and ends with its own exit code', () => {
   assert.equal(cleanScript('  db up '), 'db up')
   assert.throws(() => cleanScript(' '), /Write the command/)
   assert.throws(() => cleanScript('a\nb'), /one line/)
+})
+
+test('variables of the run: exported in the POSIX subshell, set in PowerShell before the hooks', () => {
+  const env = [['DB_URL', "jdbc:x?a=b&c='d'"], ['A', 'plain']] as const
+  assert.equal(
+    terminalLine('./gradlew bootRun', { ...plain('posix'), env }),
+    `( trap 'echo $? >| /cache/runs/a1' EXIT; trap 'exit 130' INT TERM HUP; export DB_URL='jdbc:x?a=b&c='\\''d'\\''' A=plain; ./gradlew bootRun )`
+  )
+  const line = terminalLine('.\\gradlew.bat bootRun', { ...plain('powershell'), env, hooks: { before: 'up', after: '', always: false } })
+  assert.ok(line.includes(`try { $global:LASTEXITCODE = 0; $env:DB_URL = 'jdbc:x?a=b&c=''d'''; $env:A = 'plain'; [IO.File]::WriteAllText(`), line)
+})
+
+test('saved: options only when set, kept with or without commands; a run keeps the commands alone', () => {
+  assert.deepEqual(cleanHooks({ before: '', after: '', always: true, env: [], profiles: ' dev ', jvm: '', args: '' }), { before: '', after: '', always: false, profiles: 'dev' })
+  assert.equal(cleanHooks({ before: '', after: '', always: false, env: [], profiles: '', jvm: ' ', args: '' }), null)
+  const hooks = { before: 'up', after: '', always: false, jvm: '-Xmx1g' }
+  assert.deepEqual(hookCommands(hooks), { before: 'up', after: '', always: false })
+  assert.equal(hookCommands({ before: '', after: '', always: false, jvm: '-Xmx1g' }), undefined)
+  assert.deepEqual(scriptHooks({ before: 'up', after: 'down', always: true, env: [{ name: 'A', value: '1' }], profiles: 'dev', jvm: '-Xmx1g', args: 'x' }), {
+    before: '', after: '', always: false, env: [{ name: 'A', value: '1' }], profiles: 'dev'
+  })
+  assert.deepEqual(hooksText({ before: 'up', after: '', always: false, profiles: 'dev' }), ['Before: up', 'Spring profiles: dev'])
 })

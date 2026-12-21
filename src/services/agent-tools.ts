@@ -108,13 +108,15 @@ type Sources = {
   restart: (run: RunEntry) => Promise<RunEntry | undefined>
   /** Resolves once its terminal is closed. */
   stop: (run: RunEntry) => Promise<void>
+  /** The command as it was typed, with the options of the run: its output begins after it. */
+  typed: (run: RunEntry) => Promise<string>
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 const refuse = (text: string): ToolAnswer => ({ text, failed: true })
 
 /** `waitMs` is only given by tests. */
-export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, help, runs, launch, restart, stop }: Sources, waitMs = WAIT_MS) => {
+export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, help, runs, launch, restart, stop, typed }: Sources, waitMs = WAIT_MS) => {
   type Place = { worktree: Worktree; settings: Settings; all: Runnable[]; builds: Awaited<ReturnType<Scanner['tasksIn']>>['builds'] }
 
   const look = async (worktree: Worktree, settings: Settings): Promise<Place> => {
@@ -152,7 +154,7 @@ export const createAgentTools = (orca: OrcaWorkerApi, { workspaces, scanner, hel
   const outputText = async (run: RunEntry): Promise<string> => {
     try {
       const { lines } = await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: LINES_READ })
-      const output = outputOf(lines, run)
+      const output = outputOf(lines, { id: run.id, command: await typed(run) })
       return output ? `\n\nEnd of the output:\n${output}` : ''
     } catch {
       return '\n\nIts output could not be read.'

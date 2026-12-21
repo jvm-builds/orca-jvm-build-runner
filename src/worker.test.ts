@@ -905,6 +905,34 @@ test('■ on a task whose after command runs always: Ctrl+C, then the terminal c
   assert.equal(host.callsOf('terminal.close').length, 2)
 })
 
+test('run options: variables in the terminal, JVM options through the init script, nothing of them kept with the run', async () => {
+  const host = workspaceHost('local')
+  const worker = await scanned(host)
+  const key = `${APP.projectPath}::build`
+  const options = { before: '', after: '', always: false, env: [{ name: 'DB_URL', value: 'jdbc:h2:mem' }], profiles: 'dev', jvm: '-Xmx1g', args: '' }
+  await assert.rejects(worker.request('hooks.save', { key, ...options, env: [{ name: 'A B', value: '1' }] }), /cannot be the name/)
+  const state = await worker.request('hooks.save', { key, ...options })
+  assert.deepEqual(state.hooks, [{ key, before: '', after: '', always: false, env: options.env, profiles: 'dev', jvm: '-Xmx1g' }])
+  await worker.request('script.run', INPUT)
+  const init = `${CACHE}/gradle/run-options.gradle`
+  assert.deepEqual(plainCommands(host), [
+    `export DB_URL=jdbc:h2:mem SPRING_PROFILES_ACTIVE=dev JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-Xmx1g"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${init}`
+  ])
+  assert.match(readFileSync(init, 'utf8'), /System\.getenv\('JVM_BUILD_RUNNER_OPTIONS'\)/)
+  const [run] = (await worker.request('runner.state')).runs
+  assert.equal(run.command, `cd ${SHOP} && ./gradlew :app:build`, 'what agents see has no option')
+  assert.equal(run.hooks, undefined)
+  assert.ok(!JSON.stringify(host.data().storage.runs).includes('jdbc'), 'the run keeps no value')
+
+  // A script keeps the variables and the profiles alone.
+  const SCRIPTS = { buildId: `shell:${ROOT}`, module: null }
+  const { sections } = await worker.request('command.save', { ...SCRIPTS, name: 'Start DB', line: 'db up' })
+  const row = sections.flatMap((one) => one.rows).find((one) => one.title === 'Start DB')!
+  const saved = await worker.request('hooks.save', { key: row.key, ...options, before: 'x', after: 'y' })
+  assert.deepEqual(saved.hooks.find((one) => one.key === row.key), { key: row.key, before: '', after: '', always: false, env: options.env, profiles: 'dev' })
+  assert.deepEqual(worker.refusals, [])
+})
+
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))
 
 test('a script: saved, pinned, run from the worktree, changed, restarted and deleted', async () => {
