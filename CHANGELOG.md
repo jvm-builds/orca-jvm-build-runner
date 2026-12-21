@@ -5,6 +5,8 @@ release moves them under its version.
 
 ## Unreleased
 
+## 0.11.0 (2026-12-21)
+
 - A breakpoint that stops an app connected from the worktree you are in opens the panel on its Debug tab, even when the
   sidebar was closed or showed another panel; the end of a step does not. The setting "Debugger: Show the Debug tab when
   a breakpoint stops", on by default, turns it off.
