@@ -2,7 +2,7 @@
 import { savedId, shortLine } from './command-line'
 import { isFinished } from './run-status'
 import { byUse, splitKey } from './runner-state'
-import type { BuildTarget, RunEntry, RunTool, SectionRow, UsageEntry, WorktreeSection } from './types'
+import type { BuildTarget, RunEntry, RunTool, SectionBuild, SectionRow, UsageEntry, WorktreeSection } from './types'
 import { expandKey, worktreeOf, type Worktree } from './worktrees'
 
 /** A build or module of a worktree, where tasks run, or its scripts. */
@@ -10,13 +10,11 @@ export type SectionNode = {
   name: string
   tool: RunTool
   target: BuildTarget
-  /** Where its tasks live, for the grey text of their rows. */
-  place: string
   /** A task's command, and for a saved one its name and steps; null when the node does not have it. */
   scriptOf: (script: string) => { command: string; title?: string; place?: string } | null
 }
 
-/** The nodes of one worktree, by id. */
+/** The nodes of one worktree, by id: those of each build in the All tab's order, the build-wide one first. */
 export type SectionNodes = ReadonlyMap<string, SectionNode>
 
 export type SectionsInput = {
@@ -75,14 +73,14 @@ export const buildSections = (input: SectionsInput): WorktreeSection[] => {
       // A command typed to run once is only known by its run.
       const found = run?.line && !savedId(script) ? null : node?.scriptOf(script)
       if (node && found) {
-        const { name, tool, target, place } = node
-        return { ...row, projectName: name, tool, place, ...found, target }
+        const { name, tool, target } = node
+        return { ...row, projectName: name, tool, place: '', ...found, target }
       }
-      // A run stays listed when its module is gone from the files.
+      // A run stays listed when its module is gone from the files. The tree says where it runs: the grey text only
+      // shows the steps of a command.
       if (!run) return null
       const { tool, target, projectName, command, title, line } = run
-      const place = line ? (title ? shortLine(line, tool) : '') : target.module ? '' : projectName
-      return { ...row, projectName, tool, place, command, ...(title ? { title } : {}), target }
+      return { ...row, projectName, tool, place: line ? shortLine(line, tool) : '', command, ...(title ? { title } : {}), target }
     }
     const rows = (keys: Iterable<string>): SectionRow[] => [...keys].map(rowOf).filter((row): row is SectionRow => row !== null)
     const ordered = [
@@ -97,9 +95,35 @@ export const buildSections = (input: SectionsInput): WorktreeSection[] => {
   const shown = worktreesShown(input)
   const sections = shown.map((one): WorktreeSection => {
     const own = runs.filter((run) => ownerOf(run, worktrees)?.path === one.path)
-    return { name: one.name, path: one.path, hint: hintOf(one, current, shown), current: one.path === current?.path, rows: rowsOf(one.id, nodesOf(one), own) }
+    const nodes = nodesOf(one)
+    const rows = rowsOf(one.id, nodes, own)
+    return { name: one.name, path: one.path, hint: hintOf(one, current, shown), current: one.path === current?.path, builds: buildsOf(nodes, rows), rows }
   })
   const lost = runs.filter((run) => !ownerOf(run, worktrees))
-  if (lost.length > 0) sections.push({ name: 'Other workspaces', path: '', hint: '', current: false, rows: rowsOf('', new Map(), lost) })
+  if (lost.length > 0) {
+    const rows = rowsOf('', new Map(), lost)
+    sections.push({ name: 'Other workspaces', path: '', hint: '', current: false, builds: buildsOf(new Map(), rows), rows })
+  }
   return sections.filter((section) => section.current || section.rows.length > 0)
+}
+
+/** The folder's name, for a build only known by its id: "gradle:/ws/shop" is "shop". */
+const lastName = (buildId: string): string => buildId.slice(buildId.indexOf(':') + 1).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || buildId
+
+/**
+ * The builds that hold a row, as the All tab orders them: the scripts first, then the builds. A run whose build is gone
+ * from the files keeps one of its own, at the end, named after its folder.
+ */
+export const buildsOf = (nodes: SectionNodes, rows: readonly SectionRow[]): SectionBuild[] => {
+  const used = new Set(rows.map((row) => row.target.buildId))
+  const wide = [...nodes.values()].filter((node) => node.target.module === '')
+  const builds = [...wide.filter((node) => node.tool === 'shell'), ...wide.filter((node) => node.tool !== 'shell')].map(
+    ({ name, tool, target: { buildId } }): SectionBuild => ({ id: buildId, name, tool })
+  )
+  for (const row of rows) {
+    const id = row.target.buildId
+    if (builds.some((build) => build.id === id)) continue
+    builds.push({ id, name: row.target.module ? lastName(id) : row.projectName, tool: row.tool })
+  }
+  return builds.filter((build) => used.has(build.id))
 }

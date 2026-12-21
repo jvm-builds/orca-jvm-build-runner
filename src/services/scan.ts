@@ -161,8 +161,6 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
       const known = found.get(root)
       const { builds: defs } = known && Date.now() - known.at < KEPT_MS ? known : look(root, settings)
       const nodes = new Map<string, SectionNode>()
-      // A module's tasks go by its name: the build only needs saying when another one has such a module too.
-      const isShared = (name: string): boolean => defs.filter((build) => build.modules.some((module) => module.name === name)).length > 1
       for (const build of defs) {
         const launcher = programLabel(programFor(build, settings))
         // The module names are enough: no tasks.
@@ -174,13 +172,12 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
           return saved ? { command: lineCommand(launcher, saved.line), title: saved.name, place: shortLine(saved.line, build.tool) } : null
         }
         for (const { name, path, tool, target } of buildNodes(build, modules, launcher)) {
-          const place = target.module ? (isShared(name) ? build.name : '') : defs.length > 1 ? build.name : ''
-          nodes.set(path, { name, tool, target, place, scriptOf: (script) => scriptOf(target.module, script) })
+          nodes.set(path, { name, tool, target, scriptOf: (script) => scriptOf(target.module, script) })
         }
       }
       if (defs.length > 0) {
         nodes.set(scriptsId(root), {
-          name: SCRIPTS_NAME, tool: 'shell', target: scriptsTarget(root), place: '',
+          name: SCRIPTS_NAME, tool: 'shell', target: scriptsTarget(root),
           scriptOf: (script) => {
             const saved = commandsOf(scriptsId(root)).find((one) => one.id === savedId(script))
             return saved ? { command: saved.line, title: saved.name, place: saved.line } : null

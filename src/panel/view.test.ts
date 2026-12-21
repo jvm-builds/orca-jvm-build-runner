@@ -4,6 +4,7 @@ import type { PanelState } from './store'
 import { ICONS } from './icons'
 import { groupId, tasksNodeId } from './store'
 import { filterProjects, groupTools, renderBody, renderTabs, taskGroups } from './view'
+import { sectionNodeId } from './sections-view'
 
 const WEB = 'gradle:/repo|:web'
 const SCAN: ScanResult = {
@@ -18,6 +19,7 @@ const SCAN: ScanResult = {
     }
   ]
 }
+const REPO = { id: 'gradle:/repo', name: 'repo', tool: 'gradle' as const }
 const NOTHING: RunnerState = { runs: [], pins: [], hooks: [], sections: [] }
 const row = (key: string, patch: Partial<SectionRow> = {}): SectionRow => {
   const [projectPath, script] = key.split('::')
@@ -32,15 +34,15 @@ const runner: RunnerState = {
   hooks: [],
   sections: [
     {
-      name: 'fix/login', path: '/repo', hint: 'you are here', current: true,
+      name: 'fix/login', path: '/repo', hint: 'you are here', current: true, builds: [REPO],
       rows: [row(`${WEB}::dev`, { count: 7 }), row('gradle:/repo::lint', { target: { buildId: 'gradle:/repo', module: '' }, pinned: true, command: 'gradlew lint' })]
     },
-    { name: 'master', path: '/master', hint: '', current: false, rows: [row('gradle:/master|:web::dev', { workspaceId: 'ws-2', count: 7 })] }
+    { name: 'master', path: '/master', hint: '', current: false, builds: [REPO], rows: [row('gradle:/master|:web::dev', { workspaceId: 'ws-2', count: 7 })] }
   ]
 }
 /** The All tab, with the module :web open and every task group open. */
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, debug: null, connectionAt: null, opened: {}, allFrames: false, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [WEB], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], sectionsClosed: [], editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, debug: null, connectionAt: null, opened: {}, allFrames: false, ...patch
 })
 
 test('All tab lists every build with run or stop controls', () => {
@@ -438,4 +440,35 @@ test('scripts stand above the builds, with run options of their own', () => {
   assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'lint' }).includes('My scripts'))
   assert.ok(withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { query: 'seed' }).includes('My scripts'))
   assert.ok(!withNode([{ name: '@abcdefgh1', command: saved.line, saved }], { collapsed: [id] }).includes('db seed'))
+})
+
+test('Frequent and Running: the scripts, then each build that holds a row, with its rows in one list', () => {
+  const search = { id: 'maven:/repo/search', name: 'search', tool: 'maven' as const }
+  const scripts = { id: 'shell:/repo', name: 'My scripts', tool: 'shell' as const }
+  const rows = [
+    row('maven:/repo/search::install', { command: 'mvnw install', tool: 'maven', projectName: 'search', target: { buildId: search.id, module: '' } }),
+    row(`${WEB}::dev`),
+    row('gradle:/repo::lint', { command: 'gradlew lint', projectName: 'repo', target: { buildId: 'gradle:/repo', module: '' } }),
+    row('gradle:/repo::@reset0001', { command: 'gradlew :app:seedDB', projectName: 'repo', title: 'Reset', place: 'seedDB → deploy', target: { buildId: 'gradle:/repo', module: '' } }),
+    row('shell:/repo::@db000001', { command: 'db up', tool: 'shell', projectName: 'My scripts', title: 'Start the DB', place: 'db up', target: { buildId: scripts.id, module: '' } })
+  ]
+  const tree = { ...runner, sections: [{ ...runner.sections[0], builds: [scripts, REPO, search], rows }] }
+  const html = (patch: Partial<PanelState> = {}) => renderBody(state({ tab: 'frequent', runner: tree, ...patch }))
+  const heads = (text: string) => [...text.matchAll(/c-group_name">([^<]*)</g)].map(([, name]) => name)
+  assert.deepEqual(heads(html()), ['repo', 'search'])
+  assert.match(html(), /you are here<[\s\S]*c-row_name">Start the DB<[\s\S]*c-group_name">repo</)
+  assert.match(html(), /c-group_name">search<\/span><span class="c-group_desc">maven<[\s\S]*c-row_name">install</)
+  // In the tab's order, a module's task with its module in its name.
+  const names = [...html().matchAll(/c-row_name">([^<]*)</g)].map(([, name]) => name)
+  assert.deepEqual(names, ['Start the DB', ':web:dev', 'lint', 'Reset', 'install'])
+  assert.match(html(), /c-row_name">Reset<\/span>[\s\S]*c-row_desc">seedDB → deploy</)
+
+  // Closed in Frequent, for this worktree only: Running keeps its own.
+  const closed = [sectionNodeId('frequent', runner.sections[0], 'gradle:/repo')]
+  assert.ok(!html({ sectionsClosed: closed }).includes('c-row_name">:web:dev<'))
+  assert.match(html({ sectionsClosed: closed }), /data-action="section-node" data-node="frequent\|\/repo\|gradle:\/repo" aria-expanded="false"/)
+  assert.ok(renderBody(state({ tab: 'running', runner: tree, sectionsClosed: closed })).includes('c-row_name">:web:dev<'))
+  // A search keeps the builds, open, with only the rows that match.
+  assert.deepEqual(heads(html({ query: 'web', sectionsClosed: closed })), ['repo'])
+  assert.deepEqual(heads(html({ query: 'search' })), ['search'])
 })

@@ -52,23 +52,26 @@ const row = (key: string, patch: object) => {
   const [projectPath, script] = key.split('::')
   return { key, projectPath, script, workspaceId: 'ws1', projectName: 'shop', tool: 'gradle', target: wt(B), command: script, place: '', count: 0, pinned: false, ...patch }
 }
+const SCRIPTS = { id: 'shell:/w', name: 'My scripts', tool: 'shell' }
+const SHOP = (id: string) => ({ id, name: 'shop', tool: 'gradle' })
+const SEARCH = { id: M, name: 'search', tool: 'maven' }
 const runner = {
   runs,
   pins: [`${B}::@deploy0001`, 'shell:/w::@db000001'],
   hooks: [{ key: `${B}::test`, before: 'docker compose up -d db' }],
   sections: [
-    { name: 'feature/checkout', path: '/w', hint: 'you are here', current: true, rows: [
-      row(`${B}::bootRun`, { place: 'shop', count: 12 }),
+    { name: 'feature/checkout', path: '/w', hint: 'you are here', current: true, builds: [SCRIPTS, SHOP(B), SEARCH], rows: [
+      row(`${B}::bootRun`, { count: 12 }),
       row(`${B}::@deploy0001`, { title: 'Deploy orders', place: 'build → deploy', count: 23, pinned: true }),
-      row('shell:/w::@db000001', { tool: 'shell', title: 'Start the DB', place: 'docker compose up -d db', count: 9, pinned: true }),
-      row('shell:/w::@stop00001', { tool: 'shell', title: 'Stop the server', place: 'server-stop.sh', count: 4 }),
-      row(`${B}::build`, { place: 'shop', count: 17 }),
-      row(`${B}::test`, { place: 'shop', count: 8 }),
-      row(`${M}::install`, { tool: 'maven', place: 'search', count: 11 })
+      row('shell:/w::@db000001', { tool: 'shell', projectName: 'My scripts', target: wt('shell:/w'), title: 'Start the DB', place: 'docker compose up -d db', count: 9, pinned: true }),
+      row('shell:/w::@stop00001', { tool: 'shell', projectName: 'My scripts', target: wt('shell:/w'), title: 'Stop the server', place: 'server-stop.sh', count: 4 }),
+      row(`${B}::build`, { count: 17 }),
+      row(`${B}::test`, { count: 8 }),
+      row(`${M}::install`, { tool: 'maven', projectName: 'search', target: wt(M), count: 11 })
     ] },
-    { name: 'main', path: '/m', hint: '', current: false, rows: [
-      row('gradle:/m/shop::@deploy0001', { title: 'Deploy orders', place: 'build → deploy', count: 23, pinned: true, workspaceId: 'ws2' }),
-      row('gradle:/m/shop::bootRun', { place: 'shop', count: 12, workspaceId: 'ws2' })
+    { name: 'main', path: '/m', hint: '', current: false, builds: [SHOP('gradle:/m/shop')], rows: [
+      row('gradle:/m/shop::@deploy0001', { title: 'Deploy orders', place: 'build → deploy', count: 23, pinned: true, workspaceId: 'ws2', target: wt('gradle:/m/shop') }),
+      row('gradle:/m/shop::bootRun', { count: 12, workspaceId: 'ws2', target: wt('gradle:/m/shop') })
     ] }
   ]
 }
@@ -94,7 +97,7 @@ const debug = {
   }
 }
 const base = {
-  scan, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [],
+  scan, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], groupsOpen: true, tasksOpen: true, buildsOpen: null, groups: [], sectionsClosed: [],
   editorAt: null, asking: null, hooksAt: null, times: null, timesOpen: false, debug, connectionAt: null, opened: {}, allFrames: false
 }
 // Open: the build's Tasks node and its groups; modules closed, as they start.

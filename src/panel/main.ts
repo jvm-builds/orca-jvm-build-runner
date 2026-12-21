@@ -166,6 +166,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
   group: (el) => store.toggleGroup(el.dataset.group ?? ''),
+  'section-node': (el) => store.toggleSectionNode(el.dataset.node ?? ''),
   'groups-open': () => store.setGroupsOpen(true),
   'groups-close': () => store.setGroupsOpen(false),
   activate: (el) => store.activate(el.dataset.key ?? '', el.dataset.project ?? '', el.dataset.script ?? ''),

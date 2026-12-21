@@ -88,7 +88,7 @@ test('row click runs an idle task and focuses a running one', async () => {
 test('a section row runs in the worktree it is listed under', async () => {
   const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', tool: 'gradle' as const, target: { buildId: 'gradle:/fix', module: 'app' }, script: 'deploy' }
   const shown = { ...row, command: 'gradlew :app:deploy', place: '', count: 2, pinned: true }
-  const listed: RunnerState = { ...EMPTY, sections: [{ name: 'fix', path: '/fix', hint: '', current: false, rows: [shown] }] }
+  const listed: RunnerState = { ...EMPTY, sections: [{ name: 'fix', path: '/fix', hint: '', current: false, builds: [], rows: [shown] }] }
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': listed, 'script.run': listed })
   const store = createStore(request, () => {})
   await store.refresh()

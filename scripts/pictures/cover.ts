@@ -6,7 +6,7 @@ import { ICONS } from '../../src/panel/icons'
 import { groupId, type PanelState, type ViewTab } from '../../src/panel/store'
 import { scriptsNode } from '../../src/core/scripts'
 import { shortLine } from '../../src/core/command-line'
-import type { BuildInfo, RunEntry, RunTool, ScanResult, ScriptInfo, ScriptProject, SectionRow, WorktreeSection } from '../../src/core/types'
+import type { BuildInfo, RunEntry, RunTool, ScanResult, ScriptInfo, ScriptProject, SectionBuild, SectionRow, WorktreeSection } from '../../src/core/types'
 
 const [repo, out] = process.argv.slice(2)
 const NOW = Date.now()
@@ -82,7 +82,12 @@ const row = (what: What, count = 0, pinned = false): SectionRow => ({
   key: keyOf(what), workspaceId: 'ws-1', projectPath: pathOf(what), projectName: what.project, tool: what.tool, script: what.script, target: { buildId: what.buildId, module: what.module },
   ...(what.saved ? { title: what.saved.name } : {}), command: 'x', place: what.saved ? shortLine(what.saved.line, what.tool) : '', count, pinned
 })
-const section = (name: string, path: string, rows: SectionRow[]): WorktreeSection => ({ name, path, hint: path === '/ws' ? 'you are here' : '', current: path === '/ws', rows })
+const buildsIn = (ws: string): SectionBuild[] => [
+  { id: `shell:${ws}`, name: 'My scripts', tool: 'shell' },
+  { id: gradle(ws), name: 'acme-shop', tool: 'gradle' },
+  { id: maven(ws), name: 'search', tool: 'maven' }
+]
+const section = (name: string, path: string, rows: SectionRow[]): WorktreeSection => ({ name, path, hint: path === '/ws' ? 'you are here' : '', current: path === '/ws', builds: buildsIn(path), rows })
 
 const BOT = { agent: true as const }
 const deploying = run(command('/ws', deploy, 'gradle'), 14, { ...BOT, step: 1 })
@@ -103,7 +108,7 @@ const sections: WorktreeSection[] = [
 
 const stateOf = (tab: ViewTab): PanelState => ({
   scan, error: null, loading: false, query: '', tab, collapsed: [], groupsOpen: false, tasksOpen: true, buildsOpen: null,
-  groups: [groupId(G, 'application'), groupId(G, 'build')], editorAt: null, asking: null, debug: null, connectionAt: null, opened: {}, allFrames: false, hooksAt: null, times: null, timesOpen: false,
+  groups: [groupId(G, 'application'), groupId(G, 'build')], sectionsClosed: [], editorAt: null, asking: null, debug: null, connectionAt: null, opened: {}, allFrames: false, hooksAt: null, times: null, timesOpen: false,
   runner: { runs, hooks: [], sections, pins: [deploy, reset].map((one) => `${G}::@${one.id}`).concat(`${M}::@${rebuild.id}`, `shell:/ws::@${startDb.id}`) }
 })
 

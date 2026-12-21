@@ -26,6 +26,8 @@ export type PanelState = {
   buildsOpen: boolean | null
   /** Task groups the person opened or closed since: each flips groupsOpen. Ids from groupId. */
   groups: string[]
+  /** The nodes of the Frequent and Running tabs the person closed: they all start open. Ids from sectionNodeId. */
+  sectionsClosed: string[]
   /** The node the command editor shows under, or null. */
   editorAt: string | null
   /** The saved command whose delete button waits for a second click. */
@@ -92,6 +94,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     tasksOpen: true,
     buildsOpen: null,
     groups: [],
+    sectionsClosed: [],
     editorAt: null,
     asking: null,
     hooksAt: null,
@@ -264,6 +267,9 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
       if (opening && isModuleId(path)) await refilter()
       if (!isModuleId(path)) await loadOpen()
     },
+    /** Opens or closes a node of the Frequent or Running tab. Nothing to fetch: the rows are all there. */
+    toggleSectionNode: (id: string) =>
+      patch({ sectionsClosed: state.sectionsClosed.includes(id) ? state.sectionsClosed.filter((one) => one !== id) : [...state.sectionsClosed, id] }),
     /** Flips one task group. Nothing to fetch: its tasks are those of its node. */
     toggleGroup: (id: string) => patch({ groups: state.groups.includes(id) ? state.groups.filter((one) => one !== id) : [...state.groups, id] }),
     /**

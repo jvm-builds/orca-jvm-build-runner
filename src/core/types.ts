@@ -146,8 +146,15 @@ export type UsageEntry = { key: string; count: number; lastRunAt: number }
 /** One row of a section: what running the task takes, and what the row shows; `title` is a saved command's name. */
 export type SectionRow = RunInput & { key: string; title?: string; command: string; place: string; count: number; pinned: boolean }
 
-/** The tasks of one worktree in the Frequent and Running tabs. */
-export type WorktreeSection = { name: string; path: string; hint: string; current: boolean; rows: SectionRow[] }
+/** A build of a section, or its scripts: a node of the tree, holding the rows whose target.buildId is `id`. */
+export type SectionBuild = {
+  id: string
+  name: string
+  tool: RunTool
+}
+
+/** The tasks of one worktree in the Frequent and Running tabs; `builds` holds those of `rows`, in the All tab's order. */
+export type WorktreeSection = { name: string; path: string; hint: string; current: boolean; builds: SectionBuild[]; rows: SectionRow[] }
 
 /** `pins` and the keys of `hooks` are script keys: both count for every worktree of the project. */
 export type RunnerState = { runs: RunEntry[]; pins: string[]; hooks: HookEntry[]; sections: WorktreeSection[] }

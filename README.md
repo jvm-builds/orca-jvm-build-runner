@@ -79,9 +79,9 @@ On this page, a *task* is also a phase or a goal of Maven.
 The panel looks like the Gradle and Maven tool windows of IntelliJ IDEA, in Orca's theme colours, light or dark, or in
 colours near IntelliJ's with **General: Palette** set to `IDEA`. A task
 shows a gear, a command or script of your own `>_`, and Gradle's task groups a folder. Once a task runs, its name turns
-green, and its icon shows how it goes: ❚❚ while it runs (a spinner in Frequent and Running, where an idle row shows its
-tool), then ✓ and green when it passed, ✗ and red when it failed, or ■ when it was stopped. It stays so until you close
-its terminal, also when Orca restarts.
+green, and its icon shows how it goes: ❚❚ while it runs (a spinner in Frequent and Running), then ✓ and green when it
+passed, ✗ and red when it failed, or ■ when it was stopped. It stays so until you close its terminal, also when Orca
+restarts.
 
 Hover a row for its actions:
 
@@ -398,8 +398,16 @@ to use your IDE's. Only Java files are found, not Kotlin ones.
 ### Frequent and Running: one section per worktree
 
 The worktree you are in comes first, then the others of the same project. Worktrees of other projects show only
-while one of their tasks runs, or has ended and still has its terminal. Each section lists what runs, then the
-pinned tasks, then the most used ones.
+while one of their tasks runs, or has ended and still has its terminal.
+
+Under each worktree come your scripts, with no heading, then each build in the All tab's order, with its icon, name
+and tool; only those that hold a row show. A build has its rows in one list, shorter than the All tab: no Tasks, modules or task
+groups, as a module's task says its module in its name (`:orders:test`, or `test @ orders` with Maven). As the build
+says where a row runs, the grey text only shows the steps of a command, saved or typed to run once.
+
+In a build, Frequent lists what runs, then the pinned tasks, then the most used ones; Running lists the newest run
+first. Builds open and close as in the All tab: each tab keeps its own, for each worktree, while the panel is open, and
+everything starts open. A search keeps the builds, with only the rows that match, all open.
 
 - Pins and run counts belong to the project: pin a task once and it shows in all its worktrees, new ones included.
 - Rows only act through their buttons, as the same task is listed several times. The buttons name the worktree.
@@ -649,7 +657,7 @@ src/
     run-report.ts         what an agent is told about a run, with the end of its output
     mcp.ts                the messages agents speak
     status-item.ts        what the status bar shows
-    sections.ts           the Frequent and Running tabs: a section per worktree
+    sections.ts           the Frequent and Running tabs: a section per worktree, and its builds
     worktrees.ts          keys shared by the worktrees of a project
     runner-state.ts       run counts and pins
     filter.ts             search, and what one answer to the panel carries
@@ -671,7 +679,7 @@ src/
                           palette, one set for light themes and one for dark
     palette.ts            the setting General: Palette
     view.ts               state → HTML (pure, escaped): the tabs and the All tab, with Gradle's task groups
-    sections-view.ts      the Frequent and Running tabs
+    sections-view.ts      the Frequent and Running tabs: each worktree's rows, by build
     times-view.ts         the line with the build times
     debug-view.ts         the Debug tab
     debug-box.ts          draws its two forms: a breakpoint, a connection

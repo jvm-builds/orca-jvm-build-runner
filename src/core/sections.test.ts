@@ -8,7 +8,7 @@ const [master, fix, tool] = [tree('master'), tree('fix'), tree('tool', 'other')]
 
 const nodeOf = (path: string, module: string): [string, SectionNode] => [
   `gradle:${path}|:${module}`,
-  { name: `:${module}`, tool: 'gradle', target: { buildId: `gradle:${path}`, module }, place: '', scriptOf: (task) => ({ command: `gradlew :${module}:${task}` }) }
+  { name: `:${module}`, tool: 'gradle', target: { buildId: `gradle:${path}`, module }, scriptOf: (task) => ({ command: `gradlew :${module}:${task}` }) }
 ]
 
 /** Every worktree has a module :app; only master has :old. A module takes any task. */
@@ -18,7 +18,7 @@ const nodesOf = ({ path }: Worktree): Map<string, SectionNode> =>
     ...(path === master.path ? [nodeOf(path, 'old')] : []),
     // The build, with one saved command.
     [`gradle:${path}`, {
-      name: 'shop', tool: 'gradle', target: { buildId: `gradle:${path}`, module: '' }, place: '',
+      name: 'shop', tool: 'gradle', target: { buildId: `gradle:${path}`, module: '' },
       scriptOf: (script) => (script === '@reset0001' ? { command: 'gradlew :a:x && gradlew :a:y', title: 'Reset', place: 'x → y' } : script.startsWith('@') ? null : { command: `gradlew ${script}` })
     }]
   ])
@@ -88,4 +88,32 @@ test('worktrees with the same name are told apart by their folder, and a folder 
   const again = { ...fix, id: 'id-again' }
   const pins = ['gradle:{shop}|:app::dev']
   assert.deepEqual(sectionsOf({ worktrees: [master, twin, fix, again], pins }).map(({ name, hint }) => [name, hint]), [['fix', 'you are here'], ['master', 'master'], ['master', 'master-2']])
+})
+
+test('a section holds the builds of its rows as the All tab orders them: the scripts first, a lost build last', () => {
+  const node = (id: string, name: string, tool: SectionNode['tool'], module = ''): [string, SectionNode] => [
+    module ? `${id}|:${module}` : id,
+    { name, tool, target: { buildId: id, module }, scriptOf: (script) => ({ command: script }) }
+  ]
+  const nodes = new Map([
+    node('gradle:/ws/fix', 'shop', 'gradle'), node('gradle:/ws/fix', ':app', 'gradle', 'app'), node('gradle:/ws/fix', ':orders', 'gradle', 'orders'),
+    node('maven:/ws/fix/search', 'search', 'maven'), node('maven:/ws/fix/idle', 'idle', 'maven'), node('shell:/ws/fix', 'My scripts', 'shell')
+  ])
+  const lost = { ...run(fix, 'gradle:/ws/fix/gone|:web', 'dev', 1), projectName: ':web', target: { buildId: 'gradle:/ws/fix/gone', module: 'web' } }
+  const [section] = sectionsOf({ nodesOf: () => nodes, pins: ['maven:{shop}/search::install', 'shell:{shop}::@db000001', 'gradle:{shop}|:orders::test'], runs: [lost] })
+  assert.deepEqual(section.builds, [
+    { id: 'shell:/ws/fix', name: 'My scripts', tool: 'shell' },
+    { id: 'gradle:/ws/fix', name: 'shop', tool: 'gradle' },
+    { id: 'maven:/ws/fix/search', name: 'search', tool: 'maven' },
+    // Gone from the files: its run only knows the module, so the build is named after its folder.
+    { id: 'gradle:/ws/fix/gone', name: 'gone', tool: 'gradle' }
+  ])
+})
+
+test('the grey text leaves the build and the module to the tree: only a command shows its steps', () => {
+  const [section] = sectionsOf({ pins: ['gradle:{shop}::lint', 'gradle:{shop}|:app::test'] })
+  assert.deepEqual(section.rows.map((row) => [row.script, row.place]), [['lint', ''], ['test', '']])
+  const line = ':a:x && :a:y'
+  const typed = { ...run(fix, 'gradle:/ws/fix', line, 1), line, target: { buildId: 'gradle:/ws/fix', module: '' } }
+  assert.deepEqual(sectionsOf({ runs: [typed] })[0].rows.map((row) => row.place), ['x → y'])
 })

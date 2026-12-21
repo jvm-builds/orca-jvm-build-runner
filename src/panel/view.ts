@@ -346,8 +346,9 @@ export const renderBody = (state: PanelState): string => {
   if (state.tab === 'debug' && state.debug?.worktree) return (state.error ? notice : '') + debugView(state)
   // Without a workspace to scan, what runs in the others still shows.
   if (!state.scan || (state.scan.notice && (state.tab === 'all' || state.runner.sections.length === 0))) return notice
-  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, state.hooksAt) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))
-  if (state.tab === 'running') return notice + runningView(state.runner, state.hooksAt)
+  const tree = { closed: state.sectionsClosed, hooksAt: state.hooksAt }
+  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, tree) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))
+  if (state.tab === 'running') return notice + runningView(state.runner, tree)
   const hooks = new Map(state.runner.hooks.map(({ key, ...one }) => [key, one]))
   return notice + allView(state, { runs: new Map(state.runner.runs.map((run) => [run.key, run])), pins: new Set(state.runner.pins), asking: state.asking, hooks, hooksAt: state.hooksAt })
 }

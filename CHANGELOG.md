@@ -5,6 +5,12 @@ release moves them under its version.
 
 ## Unreleased
 
+- Frequent and Running list each worktree's rows by build, as the All tab orders them: the scripts first, with no
+  heading, then each build with its icon, name and tool, and its rows in one list. A module's task says its module in
+  its name, as before.
+- The grey text after a name no longer repeats the build or the module: it only shows the steps of a command.
+- The builds of Frequent and Running open and close, each tab on its own, while the panel is open. A search keeps them,
+  with only the rows that match.
 - Run options… (─●─) on every row, tasks, commands and scripts alike, in place of Before / after…: the commands before
   and after a task, and now what its app gets, as IntelliJ's run configurations have it: environment variables (one
   NAME=value a line), Spring profiles, JVM options and program arguments.
