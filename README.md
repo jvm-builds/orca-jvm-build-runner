@@ -598,6 +598,9 @@ Windows). It needs Node and Edge, Chrome or Chromium, and draws them with the pl
 
 ```text
 orca-plugin.json          manifest: panel, status bar item, settings, agents' MCP server, capabilities
+CHANGELOG.md              what each version changed; new changes go under Unreleased
+.github/workflows/
+  release.yml             makes a release: checks, version, changelog, tag, GitHub Release page
 src/
   worker.ts               Node worker: answers the panel, starts tasks, notifies
   protocol.ts             typed requests and events between panel and worker
@@ -679,6 +682,9 @@ src/
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
   fixtures/               sample builds and helpers for the tests
+scripts/release/          what the release workflow runs
+  release.ts              the next version, the changelog and the manifest of a release (pure)
+  prepare.ts              writes them into the working tree, for the workflow
 scripts/pictures/         draws the pictures of resources/
   make.sh                 bundles the scripts below, opens their pages in a headless browser, saves the PNGs
   cover.ts                the cover of the plugin page

@@ -88,16 +88,23 @@ Ask before changing one of these.
 
 ## Commits and releases
 
-- Conventional Commits, lowercase after the type: `fix: find Java on Windows when listing all tasks (0.2.1)`.
-- A release raises `version` in `orca-plugin.json`, names it in the commit and tags that commit `vX.Y.Z`.
-- Tags are annotated, and GitHub shows their message on the release page. It is always
-  `JVM Build Runner X.Y.Z: <what changed, in a few words>`, such as
-  `JVM Build Runner 0.6.0: commands before and after a task`. Never the version alone.
-- The person tags and pushes. Give them the whole block, ready to paste, with the version, the message and the commit filled
-  in, and create no tag yourself: they check the message there, as a pushed tag never moves.
+- Conventional Commits, lowercase after the type: `fix: find Java on Windows when listing all tasks`. No version in
+  them: a feature or a fix never touches `version`.
+- Each change adds its lines to the *Unreleased* section of `CHANGELOG.md`, in the same commit: the behavior, as the person
+  sees it. The commit body has the same `- ` bullets.
+- Work lands on `main` without a release: Orca installs and updates the plugin from its version tags only, so a push
+  to `main` reaches no one.
+- A release gathers what is under *Unreleased*, when the person decides. Only the workflow `.github/workflows/release.yml`
+  makes one: it runs the checks on Linux, moves *Unreleased* under the version, raises `version`, commits
+  `chore(release): X.Y.Z`, tags `vX.Y.Z`, pushes both and creates the GitHub Release page.
+- The tag's message is always `JVM Build Runner X.Y.Z: <what changed, in a few words>`, such as
+  `JVM Build Runner 0.6.0: commands before and after a task`, never the version alone: the `summary` input gives the words.
+- The person starts it. A dry run first, the default, shows the version, the message and the notes, and pushes nothing:
 
   ```sh
-  git switch main
-  git tag -a vX.Y.Z -m "JVM Build Runner X.Y.Z: <what changed>" <release commit>
-  git push origin main vX.Y.Z
+  gh workflow run release.yml -f summary="<what changed>"                    # dry run; -f bump=patch|minor|major to choose
+  gh workflow run release.yml -f summary="<what changed>" -f dry_run=false   # the release
+  gh run watch
   ```
+
+- Create no tag yourself, and never start the workflow without a dry run the person looked at: a pushed tag never moves.

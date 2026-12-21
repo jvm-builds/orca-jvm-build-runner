@@ -1,0 +1,117 @@
+# Makes a release of the plugin: checks it, moves the Unreleased lines of CHANGELOG.md under the next version, raises the
+# version of orca-plugin.json, commits, tags, pushes, and creates the GitHub Release page. Orca installs and updates the
+# plugin from its version tags, so nothing reaches anyone before this runs.
+#
+#   gh workflow run release.yml -f summary="run options"                     # dry run: shows the release, pushes nothing
+#   gh workflow run release.yml -f summary="run options" -f dry_run=false    # the release
+#   gh run watch
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      summary:
+        description: 'What changed, in a few words: the tag says "JVM Build Runner X.Y.Z: <summary>"'
+        required: true
+        type: string
+      bump:
+        description: "auto: minor when a feat came since the last version, else patch"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      dry_run:
+        description: "Check and show the release, without pushing anything"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only main is released
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::A release is made from main: run it with --ref main, or as a dry run."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Orca, for its plugin CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo stablyai/orca --pattern 'orca-ide_*_amd64.deb' --dir "$RUNNER_TEMP/orca"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/orca/*.deb
+          # On Linux the CLI is orca-ide: orca is GNOME's screen reader.
+          cli=$(dpkg -L orca-ide | grep -E '/resources/bin/orca(-ide)?$' | head -n 1)
+          if [ -z "$cli" ]; then echo "::error::The Orca package has no CLI in resources/bin."; dpkg -L orca-ide | grep '/bin/'; exit 1; fi
+          echo "ORCA=$cli" >> "$GITHUB_ENV"
+          echo "Orca $(dpkg-query -W -f='${Version}' orca-ide), CLI at $cli"
+          "$cli" plugin test --help | head -n 3
+
+      - name: Types
+        run: |
+          "$ORCA" plugin types .
+          npx -y -p typescript tsc --noEmit -p .
+
+      - name: Tests
+        run: HOME=$(mktemp -d) "$ORCA" plugin test . --json
+
+      - name: Manifest
+        run: '"$ORCA" plugin validate . --json'
+
+      - name: Version, changelog and manifest
+        id: prepare
+        env:
+          BUMP: ${{ inputs.bump }}
+          SUMMARY: ${{ inputs.summary }}
+        run: node scripts/release/prepare.ts "$BUMP" "$SUMMARY" "$RUNNER_TEMP/notes.md"
+
+      - name: Commit and tag
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+          MESSAGE: ${{ steps.prepare.outputs.message }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -am "chore(release): $VERSION"
+          git tag -a "$TAG" -m "$MESSAGE"
+          {
+            echo "## $MESSAGE"
+            echo
+            if [ "${{ inputs.dry_run }}" = true ]; then echo '**Dry run**: nothing was pushed. Run it again with `-f dry_run=false` to release.'; echo; fi
+            cat "$RUNNER_TEMP/notes.md"
+            echo
+            echo '```'
+            git show --stat --format='%h %s' HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: ${{ steps.prepare.outputs.tag }}
+        # Atomic, and refused when main moved since the checkout: nothing is pushed then.
+        run: git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+
+      - name: GitHub Release page
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: gh release create "$TAG" --verify-tag --title "JVM Build Runner $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
