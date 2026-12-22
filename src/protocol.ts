@@ -28,6 +28,10 @@ declare module 'orca' {
     /** Saves the commands that run before and after a task or a saved command, for every worktree of the project; both empty forgets them. */
     'hooks.save': { input: KeyInput & Hooks; output: RunnerState }
     'script.focus': { input: KeyInput; output: RunnerState }
+    /** Starts an agent in the worktree of a failed run, with what failed: "Ask an agent to fix". */
+    'script.fix': { input: KeyInput; output: RunnerState }
+    /** Takes off the row of a run whose terminal the plugin closed. */
+    'script.dismiss': { input: KeyInput; output: RunnerState }
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets every run count. */
     'usage.clear': { output: RunnerState }

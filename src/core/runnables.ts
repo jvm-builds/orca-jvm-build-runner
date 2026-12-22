@@ -62,22 +62,35 @@ const FILLERS = new Set(['a', 'an', 'and', 'for', 'in', 'it', 'my', 'of', 'on', 
 const wordsOf = (text: string): string[] =>
   text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '' && !FILLERS.has(word))
 
-/** How well the words say this one: a word of its name counts more than one of its command or description. */
-const scoreOf = (one: Runnable, words: readonly string[]): number => {
+/**
+ * How well the words say this one, and how many of them it has. A module or task that is the word counts most
+ * (":orders:" more than ":orders_admin:"), then a word of its name, a part of its name, its command or description.
+ */
+const scoreOf = (one: Runnable, words: readonly string[]): { score: number; found: number } => {
   const name = one.name.toLowerCase()
+  const parts = new Set(name.split(/[:\s]+/))
+  const own = new Set(wordsOf(one.name))
   const rest = `${one.command} ${one.description}`.toLowerCase()
-  return words.reduce((sum, word) => sum + (name.includes(word) ? 3 : rest.includes(word) ? 1 : 0), 0)
+  const points = words.map((word) => (parts.has(word) ? 4 : own.has(word) ? 3 : name.includes(word) ? 2 : rest.includes(word) ? 1 : 0))
+  return { score: points.reduce<number>((sum, point) => sum + point, 0), found: points.filter((point) => point > 0).length }
 }
 
-/** Those the words are about, the best first; saved commands before tasks that fit as well. */
+/**
+ * Those the words are about, the best first; saved commands before tasks that fit as well. When some have more of the
+ * words than others, only those are given: "deploy orders staging" is not about every task of a module called orders.
+ */
 export const closestTo = (all: readonly Runnable[], query: string): Runnable[] => {
   const words = wordsOf(query)
-  return all
-    .map((one) => ({ one, score: scoreOf(one, words) }))
-    .filter(({ score }) => score > 0)
+  const scored = all.map((one) => ({ one, ...scoreOf(one, words) })).filter(({ score }) => score > 0)
+  const most = Math.max(0, ...scored.map(({ found }) => found))
+  return scored
+    .filter(({ found }) => most < 2 || found === most)
     .sort((a, b) => b.score - a.score || Number(b.one.saved) - Number(a.one.saved) || a.one.name.length - b.one.name.length)
     .map(({ one }) => one)
 }
+
+/** The words of a query, as they are looked for. */
+export const queryWords = (query: string): string[] => wordsOf(query)
 
 /** One line of a list. With a single build in the worktree, its label says nothing. */
 export const runnableText = ({ name, saved, command, description, build, project }: Runnable, builds: number): string =>

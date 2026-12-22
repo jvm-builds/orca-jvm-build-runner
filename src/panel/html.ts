@@ -1,6 +1,7 @@
 // The HTML the views are made of. Every value from a build tool or from Orca goes through esc().
 import { hooksText, type Hooks } from '../core/hooks'
 import { afterFailed, durationOf, outcomeOf } from '../core/run-status'
+import { countsText, hasTests } from '../core/test-results'
 import { TOOLS } from '../core/tools'
 import type { RunEntry, Tool } from '../core/types'
 import { ICONS, type IconName } from './icons'
@@ -29,6 +30,10 @@ export const hooksMark = (hooks: Hooks | undefined): string =>
 export const agentMark = (run: RunEntry | undefined): string =>
   run?.agent ? `<span class="c-row_agent" title="Started by an agent" aria-label="Started by an agent">${ICONS.agent}</span>` : ''
 
+/** "Ask an agent to fix": on a Gradle or Maven run of the person that failed. Agents have the failures of theirs already. */
+export const fixButton = (run: RunEntry | undefined, label: string, data: string): string =>
+  run && !run.agent && run.tool !== 'shell' && !run.skipped && outcomeOf(run) === 'failure' ? iconButton('agent', 'fix', `Ask an agent to fix ${label}`, data, 'is-fix') : ''
+
 /** Shows, next to a row's name, that its run was started in debug, and on which port the debugger listens. */
 export const debugMark = (run: RunEntry | undefined): string =>
   run?.debug
@@ -44,6 +49,14 @@ export const hooksSlot = (key: string, at: string | null): string => (key === at
 
 export const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`
+
+/** What the tests of a finished run gave: "✓ 214 ✗ 2", in the colours of passed and failed runs. Skipped ones in its tooltip. */
+export const testsMark = (run: RunEntry | undefined): string => {
+  const tests = run?.finishedAt === undefined ? undefined : run.tests
+  if (!hasTests(tests)) return ''
+  const parts = [tests.passed > 0 || tests.failed === 0 ? `<span class="c-row_passed">✓ ${tests.passed}</span>` : '', tests.failed > 0 ? `<span class="c-row_failed">✗ ${tests.failed}</span>` : '']
+  return `<span class="c-row_tests" title="${esc(`Tests: ${countsText(tests)}`)}">${parts.filter(Boolean).join(' ')}</span>`
+}
 
 /** How a finished run ended: "✓ 2m 13s", "✗ exit 1 · 2m 13s" or "stopped · 12s", then "· after ✗ exit 3" when its after command failed. */
 export const endText = (run: RunEntry): string => {

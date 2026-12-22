@@ -31,7 +31,15 @@ declare module 'node:fs/promises' {
 
 declare module 'node:http' {
   export type IncomingMessage = AsyncIterable<Uint8Array> & { method?: string; headers: Record<string, string | undefined> }
-  export type ServerResponse = { writeHead(status: number, headers?: Record<string, string>): ServerResponse; end(body?: string): void }
+  export type ServerResponse = {
+    writeHead(status: number, headers?: Record<string, string>): ServerResponse
+    write(chunk: string): boolean
+    end(body?: string): void
+    on(event: 'close', listener: () => void): void
+    readonly headersSent: boolean
+    readonly writableFinished: boolean
+    readonly destroyed: boolean
+  }
   export type Server = {
     listen(port: number, host: string, done: () => void): void
     address(): { port: number } | string | null

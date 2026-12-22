@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { scriptCommand, terminalLine } from './hooks'
-import { isDone, outputOf, reportOf } from './run-report'
+import { isDone, outputOf, rangeOf, reportOf, searchOutput } from './run-report'
 import type { RunEntry } from './types'
 
 const run = (more: Partial<RunEntry> = {}): RunEntry => ({
@@ -73,4 +73,18 @@ test('with options, the typed line goes, and the values in it with it', () => {
       assert.equal(outputOf([...rows, 'Started ShopApplication'], { id: 'abcdefgh1', command }), 'Started ShopApplication', `${shell} ${width}`)
     }
   }
+})
+
+test('task_output: what matches a search, with 2 lines around, or a range of lines', () => {
+  const text = Array.from({ length: 300 }, (_, i) => (i === 100 ? 'jackson-databind 2.17' : `line ${i}`)).join('\n')
+  assert.equal(searchOutput(text, 'Jackson'), '1 matching line of 300:\n99: line 98\n100: line 99\n101: jackson-databind 2.17\n102: line 101\n103: line 102')
+  // Not a regular expression: words, all on the line.
+  assert.match(searchOutput(text, '2.17 jackson-databind'), /^1 matching line/)
+  assert.equal(searchOutput(text, 'databind ['), 'No line matches "databind [" in its 300 lines.')
+  assert.match(searchOutput(text, 'line'), /…cut at 100 lines/)
+  assert.equal(searchOutput(text, 'nothing'), 'No line matches "nothing" in its 300 lines.')
+  assert.equal(rangeOf(text, 2, 2), 'Lines 2 to 3 of 300:\n2: line 1\n3: line 2')
+  assert.match(rangeOf(text, -2), /^Lines 299 to 300 of 300:\n299: line 298\n300: line 299$/)
+  assert.equal(rangeOf(text, 1, 500).split('\n').length, 101)
+  assert.equal(rangeOf(text, 400), 'It has 300 lines.')
 })

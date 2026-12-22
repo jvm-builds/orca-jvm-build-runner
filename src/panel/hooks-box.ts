@@ -21,6 +21,7 @@ const FORM = `
     <input class="c-editor_input is-code" name="jvm" type="text" maxlength="${MAX_OPTION}" autocomplete="off" spellcheck="false" placeholder="e.g. -Xmx1g -Dfeature.x=on" /></label>
   <label class="c-editor_field" data-jvm><span class="c-editor_label">Program arguments</span>
     <input class="c-editor_input is-code" name="args" type="text" maxlength="${MAX_OPTION}" autocomplete="off" spellcheck="false" placeholder="e.g. --server.port=8081" /></label>
+  <label class="c-editor_check"><input type="checkbox" name="keeps" /> Keeps running until it is stopped, such as a server</label>
   <div class="c-editor_notes"></div>
   <div class="c-editor_actions">
     <button class="c-btn is-primary" data-action="hooks-save" title="Enter">Save</button>
@@ -41,6 +42,7 @@ const notesHtml = (error: string | null, { tool, jvmNote }: Kind): string =>
           '<div class="c-editor_note">JVM options and arguments go to every task of the run that starts a JVM: the app, its tests.</div>'
         ]),
     ...(tool === 'maven' && jvmNote ? [`<div class="c-editor_note">JVM options go through JAVA_TOOL_OPTIONS here, which every JVM reads, Maven's own too: ${esc(jvmNote)}.</div>`] : []),
+    '<div class="c-editor_note">Keeps running: an agent that starts it gets its answer after a few seconds, once it started, instead of waiting for its end.</div>',
     '<div class="c-editor_note">They are kept for every worktree of the project, values included, and shown in tooltips.</div>'
   ].join('')
 
@@ -61,6 +63,7 @@ export const createHooksBox = ({ save, close }: Options) => {
   const before = part<HTMLInputElement>('[name="before"]')
   const after = part<HTMLInputElement>('[name="after"]')
   const always = part<HTMLInputElement>('[name="always"]')
+  const keeps = part<HTMLInputElement>('[name="keeps"]')
   const env = part<HTMLTextAreaElement>('[name="env"]')
   const profiles = part<HTMLInputElement>('[name="profiles"]')
   const jvm = part<HTMLInputElement>('[name="jvm"]')
@@ -114,6 +117,7 @@ export const createHooksBox = ({ save, close }: Options) => {
       before.value = hooks?.before ?? ''
       after.value = hooks?.after ?? ''
       always.checked = hooks?.always ?? false
+      keeps.checked = hooks?.keepsRunning ?? false
       env.value = envText(hooks?.env ?? [])
       profiles.value = hooks?.profiles ?? ''
       jvm.value = hooks?.jvm ?? ''
@@ -128,7 +132,7 @@ export const createHooksBox = ({ save, close }: Options) => {
       } catch (error) {
         return showError(error instanceof Error ? error.message : String(error))
       }
-      return submit({ before: before.value, after: after.value, always: always.checked, env: vars, profiles: profiles.value, jvm: jvm.value, args: args.value })
+      return submit({ before: before.value, after: after.value, always: always.checked, keepsRunning: keeps.checked, env: vars, profiles: profiles.value, jvm: jvm.value, args: args.value })
     },
     clear: (): Promise<void> => submit({ before: '', after: '', always: false }),
     /** The list was painted again: puts the editor back where it was, with its focus and cursor. */

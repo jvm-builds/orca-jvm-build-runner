@@ -21,8 +21,8 @@ All three checks must pass before a change is done.
 
 - **Build**: a Gradle or Maven build, with its **modules**. **Task** also means a Maven phase or goal.
 - **Listing**: asking the tool for every task (`gradlew tasks --all`). Before it, tasks come from the build files.
-- **Automatic loading**: a listing without a click, of a Gradle build the panel shows open. It is **due** when the build
-  has no list, or its build files changed.
+- **Automatic loading**: a listing without a click, of a Gradle build the panel shows open, or that an agent asks for the
+  tasks of. It is **due** when the build has no list, or its build files changed.
 - **Saved command**: a command line of the person's own. Each side of `&&` is a **step**, a run of the tool of its own.
 - **Script**: any command of the person's shell, saved under a name. It belongs to the worktree, not to a build: its tool is
   `shell`.
@@ -53,7 +53,8 @@ All three checks must pass before a change is done.
 Ask before changing one of these.
 
 - **Only a Gradle listing runs unasked.** `gradlew` and `mvnw` run the repo's own code. With "Gradle: List tasks
-  automatically" on, the default, a build's tasks are listed once the person sees it open, with no question first. Tasks
+  automatically" on, the default, a build's tasks are listed once the person sees it open, or an agent asks for them
+  while "Agents: Let agents run tasks" is on, with no question first. Tasks
   and Maven never start without a click, or an agent's call while "Agents: Let agents run tasks" is on, the
   default: Orca is made for agents, and few people look for a setting. The README says plainly what runs and how to turn
   it off.
@@ -68,6 +69,8 @@ Ask before changing one of these.
 - **The debugger only reads**, connects and listens only on this computer, and agents have no access to it yet. Agents
   start nothing in debug. Nothing resumes by itself,
   and a stop never moves Orca to another worktree. Disconnecting always lets the app go on.
+- **The plugin starts an agent only on a click** (Ask an agent to fix), and asks it to wait for the person's go before it
+  changes code.
 - **No command comes with a key.** Orca turns off every command of two plugins that have the same one. The person gives them
   keys.
 - The Debug view only shows code, and is never the default view of a file. It stays easy to drop, for when Orca lets plugins into

@@ -52,6 +52,21 @@ test('words find what they are about, the best first', () => {
   assert.deepEqual(closestTo(all, 'billing'), [])
 })
 
+test('a module that is the word comes before one that only starts with it, and fewer words are left out', () => {
+  const modules = runnablesOf(
+    [
+      node('gradle', '', [{ name: 'deployToServer', command: 'gradlew deployToServer' }, { name: 'clean', command: 'gradlew clean' }]),
+      node('gradle', 'orders', [{ name: 'test', command: 'gradlew :orders:test' }, { name: 'deployToServer', command: 'gradlew :orders:deployToServer' }]),
+      node('gradle', 'orders_admin', [{ name: 'test', command: 'gradlew :orders_admin:test' }])
+    ],
+    [SHOP]
+  )
+  assert.deepEqual(names(closestTo(modules, 'orders test')), [':orders:test', ':orders_admin:test'])
+  // All three words, then none of those with fewer.
+  assert.deepEqual(names(closestTo(modules, 'deploy orders server')), [':orders:deployToServer'])
+  assert.deepEqual(names(closestTo(modules, 'deploy server')), ['deployToServer', ':orders:deployToServer'])
+})
+
 test('a line says what a saved command runs, and which build when there are several', () => {
   assert.equal(runnableText(all[0], 1), '- Deploy shop and restart the server (saved command: gradlew :app:deploy)')
   assert.equal(runnableText(all[2], 2), '- :app:test - Runs the unit tests. [build: shop]')

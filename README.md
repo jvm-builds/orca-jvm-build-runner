@@ -34,7 +34,7 @@ With **General: Palette** set to `IDEA`:
 - 🐞 **Debugger**: start a task in debug in one click, or connect to a running Java app, stop it at a line and look at its
   variables, without leaving Orca: see [Debugging](#debugging)
 - ✅ **Every run followed to its end**: its name green while it runs and once it passed, red once it failed, with ✓, ✗ and
-  the exit code, or stopped, and how long it took
+  the exit code, or stopped, how long it took, and how many tests passed and failed: `✓ 214 ✗ 2`
 - 🔔 **Notifications** when a run ends, and for each command before and after it (always, only failures, or never)
 - 📊 **Status bar**: what runs and at which step, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run tasks, and those you pinned ⭐
@@ -128,7 +128,8 @@ What a click runs, which the row's tooltip says too:
 ### Loading Gradle's tasks
 
 Only Gradle knows every task of a build. The plugin asks it when the panel shows the build open in the All tab, opened by
-you or by the button that opens all, and again when the build files changed. A search opens builds too, but loads none.
+you or by the button that opens all, when an agent asks for the tasks, and again when the build files changed. A search
+opens builds too, but loads none.
 
 > **This runs the repository's own code without a click**: its `gradlew`, `settings.gradle` and build scripts, with the
 > environment variables of your shell. The same goes for the branches and worktrees you open. Turn
@@ -210,7 +211,7 @@ Command  server-stop.bat
 - The rest is as for a command of your own: ▶ ■ ⟳, run counts, notifications, the status bar, and all worktrees of the
   project share it. A new one is pinned, so it shows in the Frequent tab.
 - `&&` is your shell's own here: the panel names no steps. A script has no commands before or after it, as it can chain
-  them itself, but **Run options…** gives it environment variables and Spring profiles.
+  them itself, but **Run options…** gives it environment variables, Spring profiles and **Keeps running**.
 - They only come from what you type here: the plugin looks for none, so no `package.json` or `Makefile`.
 - They show where there is a Gradle or Maven build.
 
@@ -228,9 +229,15 @@ Environment variables  DB_URL=jdbc:postgresql://localhost/shop
 Spring profiles        dev,local
 JVM options            -Xmx1g -Dfeature.x=on
 Program arguments      --server.port=8081
+[x] Keeps running until it is stopped, such as a server
 ```
 
-Any field can stay empty. Both commands and all options empty, or **Remove**, takes them away.
+Any field can stay empty. Both commands and all options empty with the box unticked, or **Remove**, takes them away.
+
+**Keeps running.** Tick it for what runs until you stop it: a server, `bootRun`, a script that starts Tomcat. An agent
+that starts it gets its answer after 5 seconds, enough to see it fail at once, instead of waiting for an end that never
+comes, and `task_status` answers at once for it. Nothing else changes for you: ■, ⟳, notifications and the after command
+work as before. Scripts have it too, and the row's tooltip says so.
 
 **Before and after.**
 
@@ -297,16 +304,53 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
   see the tools. A `claude` you type in a terminal yourself does not get them.
 - Their runs are like yours: a terminal of their own, the run options, notifications, run counts and ■. A
   small robot next to the name marks them. They run in the agent's worktree, and Orca stays where you are.
-- The agent gets the exit code, the time it took, the step that failed and the end of the output: 60 lines at most. After
-  45 seconds it is told that the task still runs, and can ask again.
+- The agent gets the exit code, the time it took, the step that failed and the end of the output: 60 lines at most, and
+  10 with the test counts when the run succeeded, as little of it matters then. `task_output` reads the rest.
+  **Starting something waits 45 seconds at most**: a quick build ends within it, and a server, which never ends, is seen
+  starting. The agent is then told that it still runs. For a long build, `task_status` waits for the end: Claude Code
+  waits however long it takes, and sees how it goes every 20 seconds meanwhile. Other agents can give up a call after
+  a minute, so `task_status` answers them after 45 seconds too, and they can ask again.
+  **What keeps running until it is stopped is not waited for**: a row you ticked **Keeps running** in its
+  [run options](#run-options), or one the agent starts with `background`, such as a server it knows. The answer comes
+  after 5 seconds, once it started, and `task_status` answers at once for it.
+- **When a run fails, the agent reads what went wrong first**: the failed tests, at most 20, each with its message and the
+  lines of its stack in your code; the compile errors, as `file:line: message`; Gradle's *What went wrong* or Maven's
+  `[ERROR]` lines. Then the last 30 lines. It is asked to tell you what failed, to propose a fix, and to change code
+  only once you agree, unless you already asked it for a fix.
 - A task that runs already is not started twice.
 - **Names are exact.** The agent looks yours up from your words, but one that does not exist starts nothing: it gets the
-  closest ones.
+  closest ones. Only those with the most of its words: "deploy orders server" leaves out the other tasks of `orders`.
+- **An agent gets every task.** A Gradle build that was never listed, or whose build files changed, is listed when an
+  agent asks for the tasks, and the agent waits for it: the tasks a module gets from a shared script are only known
+  then. As that can take a minute, a notification tells you, and the agent is asked to tell you why it took a while. With **Gradle: List tasks automatically** off, it gets those of the build files, and a task at the root of the
+  build comes with how to run it in one module: Gradle runs a task without a module in every module that has it.
 - **Your runs stay yours.** An agent can restart one, and a notification tells you (unless they are set to **Never**). It
   can only stop what an agent started. A run of an agent that you restart becomes yours.
 - They run tasks, with their options, and your commands and scripts, by their name; no other shell commands. They cannot
   add or change what you saved, nor give a script arguments.
 - Gradle and Maven alike.
+
+**Only through the plugin.** Agents also run Gradle and Maven on their own, in their shell, to check what they changed:
+`./gradlew :orders:test --tests "*PriceTest" 2>&1 | tail -30`. Turn on **Agents: Run Gradle and Maven only through the
+plugin**, off by default, and those runs go through the plugin too:
+
+- Agents are asked to run every Gradle and Maven command with the plugin's tools, their own tests, compiles and
+  dependency reports too. The shell stays for what the plugin cannot do the same: variables set before the command, a
+  build that the panel does not list, a command that does more than run the build.
+- **Claude Code's shell calls are refused** when the plugin could run them, with the call to make instead: `run_task`
+  with `{"task": ":orders:test --tests *PriceTest", "build": "."}`. A pipe to `grep` or `tail`, or a file, is refused
+  too: the answer gives the failed tests and compile errors, and **`task_output`** searches the rest of the output. Other
+  agents are only asked: Orca does not let plugins stop their calls.
+- **An agent's run closes its terminal once it ended**, passed or failed: no pile of terminals. Its row stays in the
+  Running tab with how it ended, and × takes it off; a new run of the same task takes its place. A run that does not end,
+  such as a server, keeps its terminal until it is stopped. A run of yours that an agent restarted stays yours, and open.
+- The last 2000 lines of such a run stay in memory for 30 minutes, for `task_output`: never saved or logged.
+
+**Ask an agent to fix.** A Gradle or Maven run of yours that failed has a robot button on its row. A click starts a new
+agent in that worktree, **Agents: Agent that fixes a failed run** (Claude Code by default), with the name of the run and
+what failed: the failed tests, the compile errors and what Gradle or Maven says went wrong, or the end of its output.
+It is asked to find why, to propose a fix, and to wait for your go before it changes any code. The prompt names the run,
+not its command line, which can hold the values of its run options. The plugin never starts an agent without a click.
 
 > **An agent starts tasks without a click**, and they run the repository's own code. The agent, and so the service behind
 > it, gets the end of their output, with any secret they print. Turn **Agents: Let agents run tasks** off if you do not
@@ -475,10 +519,12 @@ deletes its logs after 14.
 | Setting | Description | Default |
 | --- | --- | --- |
 | Agents: Let agents run tasks | Agents that Orca starts can list and run the tasks, commands and scripts of their worktree, and read the end of a run's output: see [Agent mode](#agent-mode) | on |
+| Agents: Agent that fixes a failed run | The agent that **Ask an agent to fix** starts, on a failed run of yours: Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI or OpenCode | Claude Code |
+| Agents: Run Gradle and Maven only through the plugin | Agents are asked to run every Gradle and Maven command through the plugin, Claude Code's shell calls to them are refused, and their runs close their terminal once they ended: see [Only through the plugin](#agent-mode) | off |
 | Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every run and task listing, e.g. `--offline` | empty |
-| Gradle: List tasks automatically | Ask Gradle for every task of a build when the panel shows it open, and again when its build files changed. This runs the build's own code without a click. Off: only with **List all tasks** | on |
+| Gradle: List tasks automatically | Ask Gradle for every task of a build when the panel shows it open or an agent asks for the tasks, and again when its build files changed. This runs the build's own code without a click. Off: only with **List all tasks** | on |
 | Gradle: Compare build files by content | Build files count as changed when their content did, not only their modification time: switching to a branch and back then asks nothing | off |
 | Gradle: Track build times | Show how long this project's builds took, at the end of the Frequent tab | off |
 | Gradle: Days of build times | How many days they go back, today included (2 to 14) | 7 |
@@ -516,7 +562,9 @@ with `tasks.register(...)` / `task x` in the build file, `gradle/*.gradle` and `
 is kept. ↻ on the build asks Gradle again. If Gradle fails, its error shows on the build, next to **Try again**.
 
 **Loading them by itself.** With **Gradle: List tasks automatically** on, the panel names the builds it shows open, and
-the worker does the same as **List all tasks** for those without a list, or whose build files changed since.
+the worker does the same as **List all tasks** for those without a list, or whose build files changed since. An agent's
+`list_tasks` does the same for the Gradle builds of its worktree, at once, and waits for them; so does a `run_task` with a
+name it does not find.
 
 - One build at a time, so that a workspace with many builds does not start many Gradle daemons. A click goes first. When
   you go to another worktree, those still waiting are dropped.
@@ -572,10 +620,23 @@ task's exit code.
 - Runs go on being followed when Orca restarts. Those that ended meanwhile are marked without a notification.
 - A finished run stays listed until you close its terminal; ⟳ runs it again.
 
+**Counting tests.** When a Gradle or Maven run ends, the worker looks for the JUnit XML reports it wrote: the
+`TEST-*.xml` files under the build, in `build/test-results/` for Gradle and in `target/surefire-reports/` and
+`target/failsafe-reports/` for Maven, modified since the run started. Whatever the task, as long as it ran tests: a test
+task that was up to date wrote nothing, and shows no count. Only the numbers are kept with the run. What failed, the
+messages and the stacks, is read again for an agent's answer, and never saved or logged.
+
 **Reaching agents.** Orca starts a small script for each of its agents, an MCP server, which passes what the agent asks on
 to the plugin's worker. The worker listens on `127.0.0.1` only, on a port and with a token that are new at each start. While
 the setting is off, agents get no tools, and calls are refused. The output of a run is read from its terminal only to answer
 the agent that asked, and never saved or logged.
+
+**Refusing shell calls.** The plugin hooks the tool calls of the agents in Orca's terminals (`agent.tool.before`). With
+**Agents: Run Gradle and Maven only through the plugin** on, a shell command made only of `cd`, calls to `gradlew`,
+`gradle`, `mvnw` or `mvn`, and programs that read their output (`grep`, `tail`...) is checked: when its build is one the
+panel lists, and `run_task` would take its tasks and options, the call is refused with the `run_task` call to make. Claude
+Code waits for that answer; other agents do not. Everything else goes on as usual, and nothing is checked while the
+setting is off.
 
 **Debugging.** The worker speaks the JVM's own debug protocol (JDWP) with the app, on `127.0.0.1` only. For a task in debug,
 it listens there on a free port, and each JVM of the task connects to it (`server=n`), then waits until its breakpoints are set
@@ -598,13 +659,14 @@ When Gradle failed, only that it did is kept, not what it printed. You can delet
 | `workspace:write` | Go to a task's terminal |
 | `terminal:send` | Open a terminal that runs the task, and close it on stop or restart; type Ctrl+C in it first when its after command runs every time |
 | `terminal:read` | Give an agent the end of the output of a run it asked about. Never used while **Agents: Let agents run tasks** is off |
+| `agent:launch` | Start an agent in a worktree when you click **Ask an agent to fix** on a failed run, never otherwise |
 | `notifications:show` | Tell you when a task, or a command before or after it, finished, when an agent restarted a run of yours, and when the debugger paused your app |
 | `storage:own` | Keep runs, run counts, pins, your commands and scripts, the run options of tasks, the builds not to load automatically, and the connections and breakpoints of the debugger |
 | `settings:own` | Read the settings above |
 
 With Node on your machine, the worker reads the build files of your workspaces and, for Maven, the poms and plugins of its
-local repository. It runs Gradle itself to list the tasks of the builds you open in the panel, without a click unless you
-turn **Gradle: List tasks automatically** off. It runs Maven itself only when you click **List all goals**. It then
+local repository. It runs Gradle itself to list the tasks of the builds you open in the panel, or that an agent asks
+about, without a click unless you turn **Gradle: List tasks automatically** off. It runs Maven itself only when you click **List all goals**. It then
 starts your shell to read your environment variables, as Orca hands few of them to plugins, and passes them on to
 Gradle or Maven. They can hold secrets, such as a token for a private repository, so they stay in memory and are never
 saved or logged. It runs Orca's own command line when you click its status bar item, and to open a file while you
@@ -655,13 +717,15 @@ src/
     maven-repository.ts   Maven's local repository: poms and plugins
     jar.ts                reads one file out of a jar
     runs.ts               follows runs until they end or their terminal is closed
+    test-reports.ts       finds the JUnit reports a run wrote
     exit-files.ts         the files exit codes are saved to
     favorites.ts          pins and run counts, kept once per project
     commands.ts           the saved commands and scripts, kept once per project
     hooks.ts              the run options of tasks, kept once per project
     gradle-init.ts        the Gradle init script that gives JVM options and arguments to the tasks that start a JVM
     agent-server.ts       how agents reach the plugin: a local server, and the script Orca starts for each
-    agent-tools.ts        the tools agents get: list, run, restart, stop and status
+    agent-tools.ts        the tools agents get: list, run, restart, stop, output and status; the shell calls they replace
+    kept-output.ts        the output of agents' runs whose terminal was closed, for 30 minutes
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
@@ -688,7 +752,10 @@ src/
     run-options.ts        the app's options: environment variables, Spring profiles, JVM options, arguments, and where each goes
     scripts.ts            the node that holds the scripts of a worktree
     runnables.ts          what an agent can run by its name, and the closest names
+    shell-builds.ts       the Gradle and Maven calls in an agent's shell command
     run-report.ts         what an agent is told about a run, with the end of its output
+    test-results.ts       reads the JUnit reports: counts, failed tests, their messages and stacks
+    build-errors.ts       what a failed build says: compile errors, Gradle's What went wrong, Maven's errors
     mcp.ts                the messages agents speak
     status-item.ts        what the status bar shows
     sections.ts           the Frequent and Running tabs: a section per worktree, and its builds

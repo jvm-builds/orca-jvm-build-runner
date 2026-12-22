@@ -11,7 +11,7 @@ import type { DebugMove } from './core/debug-keys'
 import { trimForPanel } from './core/filter'
 import { cleanScript, hookCommands, scriptCommand, scriptHooks, stopsGently, terminalLine, type Hooks } from './core/hooks'
 import { runSetup, type RunSetup } from './core/run-options'
-import { isFinished, nameOf, noticesOf } from './core/run-status'
+import { isFinished, nameOf, noticesOf, outcomeOf } from './core/run-status'
 import { scriptKey } from './core/runner-state'
 import { scriptsRoot } from './core/scripts'
 import { buildSections, ownerOf } from './core/sections'
@@ -37,6 +37,10 @@ import { createListingQueue } from './services/listing-queue'
 import { createManualBuilds } from './services/manual-builds'
 import { createCodeOpener, createFileOpener, createPanelOpener } from './services/orca-cli'
 import { createRuns, isRun } from './services/runs'
+import { testResultsOf } from './services/test-reports'
+import { createKeptOutput, KEPT_LINES } from './services/kept-output'
+import { countsOf } from './core/test-results'
+import { fixPrompt, LINES_READ, ownOutput } from './core/run-report'
 import { createScanner, programFor, type CommandsOf } from './services/scan'
 import { readSettings, type Settings } from './services/settings'
 import { createTaskLists } from './services/task-lists'
@@ -58,7 +62,7 @@ const AFTER_STOP_MS = 30_000
 const STOP_CHECK_MS = 250
 
 /** What to start: a run without what only starting it gives. */
-type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step' | 'hooks' | 'hook' | 'skipped' | 'begunAt' | 'afterAt' | 'afterCode'>
+type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step' | 'hooks' | 'hook' | 'skipped' | 'begunAt' | 'afterAt' | 'afterCode' | 'tests' | 'closed'>
 
 /** Whether a folder was deleted. A copy of the project in the temp folder, as agents make, was no worktree. */
 const isGone = (dir: string): boolean =>
@@ -160,15 +164,36 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     for (const id of debug.listening()) if (!opening.has(id) && !list.some((run) => run.id === id && !isFinished(run))) debug.unlisten(id)
   }
 
+  /** What agents' runs printed, once the plugin closed their terminal. */
+  const output = createKeptOutput()
+
+  /** With "Agents: Run Gradle and Maven only through the plugin" on, an agent's run closes its terminal once it ended. Its row stays. */
+  const keepAndClose = async (run: RunEntry): Promise<void> => {
+    if (!run.agent || !(await readSettings(orca)).agentsOnly) return
+    try {
+      const { lines } = await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: KEPT_LINES })
+      output.keep(run, lines)
+    } catch {
+      // Nothing to keep: the agent is told its output could not be read.
+    }
+    await runs.markClosed(run.id)
+    await closeTerminal(orca, run)
+    await publish()
+  }
+
   const runs = createRuns(orca, exits, {
     finished: (ended) => {
       for (const run of ended) void debugEnded(run).catch((error) => orca.log(`ending the debugger of ${nameOf(run)} failed: ${String(error)}`))
+      for (const run of ended) void keepAndClose(run).catch((error) => orca.log(`closing the terminal of ${nameOf(run)} failed: ${String(error)}`))
       const newest = ended.reduce((a, b) => ((b.finishedAt ?? 0) > (a.finishedAt ?? 0) ? b : a))
       // At once, so that the status bar update that follows shows it.
       void last.update(() => newest).catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
     },
     moved: (moved) => void notify(moved).catch((error) => orca.log(`notification failed: ${String(error)}`)),
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
+  }, (run) => {
+    const results = testResultsOf(run)
+    return results && countsOf(results)
   })
   close = async () => {
     queue.close()
@@ -506,7 +531,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 
   /** Ends a run and starts it again, with its command as it is now. Whose run it is does not change. */
   const restart = async (run: RunEntry, quiet = false): Promise<void> => {
-    const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, ...before } = run
+    const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, tests: _tests, closed: _closed, ...before } = run
     const job = await upToDate(before)
     await halt(run)
     // Its port is free again for the run that takes its place.
@@ -546,11 +571,34 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     await publish()
   }
 
-  const agents = startAgentServer(
-    cacheDir(),
-    createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent, typed: typedOf }, agentWaitMs),
-    (message) => orca.log(message)
-  )
+  // An agent's question lists a Gradle build as seeing it open in the panel does, and at once: it waits for the answer.
+  const agentListings = {
+    start: async (buildIds: readonly string[]): Promise<string[]> => {
+      const settings = await readSettings(orca)
+      const due: string[] = []
+      for (const id of buildIds) if (await scanner.isDue(scanner.build(id), settings)) due.push(id)
+      queue.add(due, true)
+      // The agent waits, and so does the person who asked it: they are told why.
+      if (due.length > 0 && settings.notify !== 'never') {
+        const names = due.map((id) => scanner.build(id).name).join(', ')
+        await orca.host
+          .call('notifications.show', { title: `📋 ${names}`, body: 'An agent asked for the tasks: Gradle lists them all first, which can take a minute' })
+          .catch((error) => orca.log(`telling of a listing failed: ${String(error)}`))
+      }
+      return due
+    },
+    busy: (buildId: string): boolean => queue.stateOf(buildId) !== null || lists.isListing(buildId)
+  }
+  const agentTools = createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent, typed: typedOf, kept: (run) => output.get(run.id), listings: agentListings, keepsRunning: async (run) => Boolean((await hooks.find(run.key))?.keepsRunning) }, agentWaitMs === undefined ? undefined : { waitMs: agentWaitMs, progressMs: agentWaitMs / 2, quickMs: agentWaitMs / 4 })
+  const agents = startAgentServer(cacheDir(), agentTools, (message) => orca.log(message))
+
+  // Claude Code waits for this answer: a Gradle or Maven call the plugin could run is refused, with the call to make instead.
+  orca.hooks.on('agent.tool.before', async ({ workspaceId, tool, input }) => {
+    const command = (input as { command?: unknown } | null)?.command
+    if (!workspaceId || (tool !== 'Bash' && tool !== 'PowerShell') || typeof command !== 'string') return
+    const reason = await agentTools.insteadOf(workspaceId, command)
+    return reason ? { deny: reason } : undefined
+  })
 
   const tellDebug = async (): Promise<DebugState> => {
     const state = await debug.state()
@@ -627,9 +675,39 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   moveCommand('debug-step-out', 'out')
   moveCommand('debug-resume', 'resume')
 
-  orca.panels.handle('hooks.save', async ({ key, before, after, always, env, profiles, jvm, args }) => {
-    const given = { before, after, always, env, profiles, jvm, args }
+  orca.panels.handle('hooks.save', async ({ key, before, after, always, keepsRunning, env, profiles, jvm, args }) => {
+    const given = { before, after, always, keepsRunning, env, profiles, jvm, args }
     await hooks.set(key, scriptsRoot(key) === null ? given : scriptHooks(given))
+    return publish()
+  })
+
+  orca.panels.handle('script.fix', async ({ key }) => {
+    const run = await runs.find(key)
+    if (!run || run.agent || outcomeOf(run) !== 'failure') return publish()
+    let printed = ''
+    try {
+      const lines = run.closed ? output.get(run.id) : (await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: LINES_READ })).lines
+      printed = lines ? ownOutput(lines, { id: run.id, command: await typedOf(run) }) : ''
+    } catch {
+      // The prompt says so.
+    }
+    const { fixWith } = await readSettings(orca)
+    try {
+      const { terminalId } = await orca.host.call('agent.launch', { workspaceId: run.workspaceId, agent: fixWith, prompt: fixPrompt(run, printed, testResultsOf(run)) })
+      await focusQuietly(orca, terminalId)
+    } catch (error) {
+      orca.log(`starting ${fixWith} failed: ${String(error)}`)
+      await orca.host.call('notifications.show', { title: `🤖 ${nameOf(run)}`, body: `${fixWith} could not be started: ${String(error)}` }).catch(() => undefined)
+    }
+    return publish()
+  })
+
+  orca.panels.handle('script.dismiss', async ({ key }) => {
+    const run = await runs.find(key)
+    if (run?.closed) {
+      output.delete(run.id)
+      await runs.remove(key)
+    }
     return publish()
   })
 

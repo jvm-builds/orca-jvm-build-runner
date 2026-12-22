@@ -116,3 +116,10 @@ test('saved: options only when set, kept with or without commands; a run keeps t
   })
   assert.deepEqual(hooksText({ before: 'up', after: '', always: false, profiles: 'dev' }), ['Before: up', 'Spring profiles: dev'])
 })
+
+test('keeps running: saved alone too, kept for a script, and said in the tooltip', () => {
+  assert.deepEqual(cleanHooks({ before: '', after: '', always: false, keepsRunning: true }), { before: '', after: '', always: false, keepsRunning: true })
+  assert.equal(cleanHooks({ before: '', after: '', always: false, keepsRunning: false }), null)
+  assert.deepEqual(scriptHooks({ before: 'up', after: '', always: false, keepsRunning: true }), { before: '', after: '', always: false, keepsRunning: true })
+  assert.deepEqual(hooksText({ before: '', after: '', always: false, keepsRunning: true }), ['Keeps running: agents do not wait for its end'])
+})

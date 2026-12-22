@@ -5,6 +5,33 @@ release moves them under its version.
 
 ## Unreleased
 
+- A finished run says how many tests passed and failed, such as `✓ 214 ✗ 2`, with the skipped ones in its tooltip. The
+  numbers come from the JUnit reports that Gradle and Maven write, whatever the task.
+- When a run an agent started fails, the agent reads first the failed tests, with their message and where in your code,
+  the compile errors and what Gradle or Maven says went wrong, then the last 30 lines. It is asked to propose a fix and
+  to change code only once you agree, unless you already asked it for one.
+- A setting "Agents: Run Gradle and Maven only through the plugin", off by default. On, agents are asked to run every
+  Gradle and Maven command through the plugin, their own tests and compiles too, and Claude Code's shell calls that the
+  plugin could run are refused, with the call to make instead. Their runs close their terminal once they ended; the row
+  stays, and × takes it off.
+- Agents can read more of a run's output with a new tool, task_output: the lines that match a search, or a range.
+- Ask an agent to fix: a Gradle or Maven run of yours that failed has a robot button, which starts an agent in that
+  worktree with what failed, asked to propose a fix and to wait for your go before it changes code. The setting "Agents:
+  Agent that fixes a failed run" chooses which one, Claude Code by default.
+- Claude Code waits for the end of a long run with a single task_status, however long, instead of asking again every 45
+  seconds, and sees how it goes meanwhile. Starting something still answers after 45 seconds at most, so a server, which
+  never ends, does not hold the agent.
+- An agent that asks for the tasks has Gradle list a build that was never listed, or whose build files changed, and
+  waits for it: it gets the tasks a module has from a shared script, by their full path. A notification tells you, as
+  it can take a minute. With "Gradle: List tasks automatically" off, a task at the root of a build comes with how to run
+  it in one module.
+- An agent's search for a task gives only those with the most of its words, and a module that is one of them comes
+  before one whose name only starts with it.
+- When a run an agent started succeeds, it gets its test counts and the last 10 lines, not 60: fewer tokens.
+- Run options have a box "Keeps running until it is stopped, such as a server", for tasks, commands and scripts. An agent
+  that starts such a row gets its answer after 5 seconds, once it started, and task_status answers at once for it. An
+  agent can start something in the background itself, such as a server it knows.
+
 ## 0.11.0 (2026-12-21)
 
 - A breakpoint that stops an app connected from the worktree you are in opens the panel on its Debug tab, even when the

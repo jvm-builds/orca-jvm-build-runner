@@ -6,7 +6,7 @@ import { hooksText, type Hooks } from '../core/hooks'
 import { outcomeOf, whereOf } from '../core/run-status'
 import { scriptKey } from '../core/runner-state'
 import type { BuildInfo, RunEntry, ScriptInfo, RunTool, ScriptProject, Tool } from '../core/types'
-import { agentMark, askButton, debugMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton, listAllButton } from './html'
+import { agentMark, askButton, debugMark, empty, endText, esc, hooksButton, hooksMark, fixButton, hooksSlot, iconButton, listAllButton, testsMark } from './html'
 import { debugView } from './debug-view'
 import { ICONS, TOOL_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
@@ -42,7 +42,8 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
   // A script's JVMs are not started by Gradle or Maven: nothing can give them the debug option.
   const debugButton = project.tool !== 'shell' && (!run || finished) ? iconButton('bug', 'debug-run', `Debug ${label}`, data, 'is-debug') : ''
   const runControls = run
-    ? iconButton('terminal', 'focus', `Focus terminal: ${label}`, data) +
+    ? (run.closed ? iconButton('close', 'dismiss', `Dismiss ${label}: its terminal was closed`, data) : iconButton('terminal', 'focus', `Focus terminal: ${label}`, data)) +
+      fixButton(run, label, data) +
       iconButton('reload', 'restart', finished ? `Run ${label} again${inDebug}` : `Restart ${label}${inDebug}`, data) +
       debugButton +
       (finished ? '' : iconButton('stop', 'stop', `Stop ${label}`, data))
@@ -64,7 +65,7 @@ const scriptRow = ({ project, script, run, pinned, asking, hooks, hooksAt }: Row
       <span class="c-row_icon">${icon}</span>
       <span class="c-row_name">${esc(name)}</span>${agentMark(run)}${run && !finished ? debugMark(run) : ''}${hooksMark(hooks)}
       <span class="c-row_desc">${esc(progress ?? describe(script, project.tool))}</span>
-      ${run && finished ? `<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
+      ${run && finished ? `${testsMark(run)}<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
       <span class="c-row_actions">${runControls}${ofCommand}${around}${pinButton}</span>
     </div>${hooksSlot(key, hooksAt)}`
 }

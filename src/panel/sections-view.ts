@@ -6,7 +6,7 @@ import { buildsOf } from '../core/sections'
 import { hooksText, type Hooks } from '../core/hooks'
 import { formatDuration, nameOf, outcomeOf, whereOf } from '../core/run-status'
 import type { RunEntry, RunnerState, SectionBuild, SectionRow, WorktreeSection } from '../core/types'
-import { agentMark, debugMark, empty, endText, esc, hooksButton, hooksMark, hooksSlot, iconButton } from './html'
+import { agentMark, debugMark, empty, endText, esc, hooksButton, hooksMark, fixButton, hooksSlot, iconButton, testsMark } from './html'
 import { ICONS, TOOL_ICONS } from './icons'
 
 /** A command of the person's, saved or typed to run once, or a script, rather than a task. */
@@ -23,7 +23,7 @@ const leadOf = (row: SectionRow, run: RunEntry | undefined): string => {
 const metaOf = (row: SectionRow, run: RunEntry | undefined, now: number): string => {
   if (run && !outcomeOf(run)) return `<span class="c-row_meta" data-since="${run.startedAt}">${formatDuration(now - run.startedAt)}</span>`
   const text = run ? endText(run) : row.count > 0 ? `×${row.count}` : ''
-  return text && `<span class="c-row_meta"${run ? '' : ` title="Run ${row.count} times in this project"`}>${esc(text)}</span>`
+  return text && `${testsMark(run)}<span class="c-row_meta"${run ? '' : ` title="Run ${row.count} times in this project"`}>${esc(text)}</span>`
 }
 
 export type TreeTab = 'frequent' | 'running'
@@ -56,7 +56,8 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   // A command typed to run once is started again with ⟳; a script's JVMs cannot be given the debug option.
   const debugButton = row.tool !== 'shell' && !running && !(run?.line && !savedId(row.script)) ? iconButton('bug', 'debug-row', `Debug ${where}`, data, 'is-debug') : ''
   const controls = run
-    ? iconButton('terminal', 'focus', `Go to the terminal of ${where}`, data) +
+    ? (run.closed ? iconButton('close', 'dismiss', `Dismiss ${where}: its terminal was closed`, data) : iconButton('terminal', 'focus', `Go to the terminal of ${where}`, data)) +
+      fixButton(run, where, data) +
       iconButton('reload', 'restart', running ? `Restart ${where}${inDebug}` : `Run ${where} again${inDebug}`, data) +
       debugButton +
       (running ? iconButton('stop', 'stop', `Stop ${where}`, data) : '')

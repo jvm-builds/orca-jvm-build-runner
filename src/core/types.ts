@@ -1,6 +1,7 @@
 // Shared data shapes: the worker produces them, the panel renders them. All plain JSON.
 import type { Completion } from './complete'
 import type { HookEntry, Hooks } from './hooks'
+import type { TestCounts } from './test-results'
 
 /** The build tool that runs a project's tasks. */
 export type Tool = 'gradle' | 'maven'
@@ -137,6 +138,10 @@ export type RunEntry = ScriptRef & {
   finishedAt?: number
   /** The task's exit code, or that of the before command that failed: known while the after command still runs. */
   exitCode?: number
+  /** What the JUnit reports it wrote count, once it ended: only numbers, never what failed. */
+  tests?: TestCounts
+  /** The plugin closed its terminal once it ended, as an agent's run does: it stays listed until dismissed or run again. */
+  closed?: true
 }
 
 /** The newest finished run; `seen` once the person clicked the status bar item that shows it. */

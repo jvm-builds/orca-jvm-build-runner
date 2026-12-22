@@ -2,6 +2,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { Progress } from '../core/hooks'
 import { afterFailed, isFinished } from '../core/run-status'
+import { hasTests, type TestCounts } from '../core/test-results'
 import type { RunEntry } from '../core/types'
 import { createCell } from './cell'
 import { isRunId, type ExitFiles } from './exit-files'
@@ -53,7 +54,8 @@ export type RunEvents = {
 
 export type Runs = ReturnType<typeof createRuns>
 
-export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEvents) => {
+/** `testsOf` counts the tests a run that just ended ran: services/test-reports.ts. */
+export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEvents, testsOf: (run: RunEntry) => TestCounts | null = () => null) => {
   const cell = createCell<RunEntry[]>(orca, 'runs', parseRuns)
   let timer: ReturnType<typeof setInterval> | undefined
   let checks = 0
@@ -66,7 +68,7 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
   const findClosed = async (runs: readonly RunEntry[]): Promise<Set<string>> => {
     const byWorkspace = new Map<string, RunEntry[]>()
     for (const run of runs) {
-      if (Date.now() - run.startedAt < NEW_TERMINAL_MS) continue
+      if (Date.now() - run.startedAt < NEW_TERMINAL_MS || run.closed) continue
       byWorkspace.set(run.workspaceId, [...(byWorkspace.get(run.workspaceId) ?? []), run])
     }
     const closed = new Set<string>()
@@ -90,6 +92,16 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
     return closed
   }
 
+  const countTests = (run: RunEntry): TestCounts | null => {
+    try {
+      const counts = testsOf(run)
+      return hasTests(counts ?? undefined) ? counts : null
+    } catch (error) {
+      orca.log(`counting the tests of a run failed: ${String(error)}`)
+      return null
+    }
+  }
+
   /** Marks the runs whose exit file showed up, and those that came to their next step. */
   const collect = async (): Promise<void> => {
     const ended = new Map<string, RunEntry>()
@@ -100,7 +112,11 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
       before.set(run.id, run)
       const exit = exits.read(run.id)
       const now = moveOn(run, run.line || run.hooks ? exits.progress(run.id) : null)
-      if (exit) ended.set(run.id, { ...now, exitCode: exit.code, ...(exit.after === undefined ? {} : { afterCode: exit.after }), finishedAt: Math.max(run.startedAt, exit.at) })
+      if (exit) {
+        const done: RunEntry = { ...now, exitCode: exit.code, ...(exit.after === undefined ? {} : { afterCode: exit.after }), finishedAt: Math.max(run.startedAt, exit.at) }
+        const tests = countTests(done)
+        ended.set(run.id, tests ? { ...done, tests } : done)
+      }
       else if (now !== run) moved.set(run.id, now)
     }
     if (moved.size + ended.size === 0) return
@@ -163,6 +179,10 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
         // Followed even when saving failed: memory has it.
         watch()
       }
+    },
+    /** Marks a run whose terminal the plugin is about to close: it stays listed. */
+    markClosed: async (id: string): Promise<void> => {
+      await cell.update((runs) => runs.map((run) => (run.id === id ? { ...run, closed: true as const } : run)))
     },
     remove: async (key: string): Promise<void> => {
       await cell.update((runs) => runs.filter((run) => run.key !== key))

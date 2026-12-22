@@ -8,8 +8,9 @@ import type { ShellSyntax } from './types'
 /**
  * `always`: the after command also runs when the task, or the before command, failed or was stopped. The options of
  * the app (core/run-options.ts) are saved with them, each only when it is set: the editor of a row has them all.
+ * `keepsRunning`: it runs until it is stopped, such as a server, so an agent does not wait for its end. Only saved when set.
  */
-export type Hooks = { before: string; after: string; always: boolean } & Partial<AppOptions>
+export type Hooks = { before: string; after: string; always: boolean; keepsRunning?: boolean } & Partial<AppOptions>
 
 /** The hooks of a task, under the key of its row (core/runner-state.ts). */
 export type HookEntry = Hooks & { key: string }
@@ -40,15 +41,23 @@ const cleanOne = (text: string, which: string): string => {
 const setOptions = (options: AppOptions): Partial<AppOptions> =>
   Object.fromEntries(Object.entries(options).filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value !== '')))
 
-/** The hooks as saved, or null when both commands and all options are empty. Throws on what cannot be typed into a terminal. */
-export const cleanHooks = ({ before, after, always, ...options }: Hooks): Hooks | null => {
+/** The hooks as saved, or null when both commands and all options are empty, and it does not keep running. Throws on what cannot be typed into a terminal. */
+export const cleanHooks = ({ before, after, always, keepsRunning, ...options }: Hooks): Hooks | null => {
   const hooks = { before: cleanOne(before, 'before'), after: cleanOne(after, 'after') }
   const set = setOptions(cleanOptions(options))
-  return hooks.before || hooks.after || hasOptions(set) ? { ...hooks, always: Boolean(always && hooks.after), ...set } : null
+  const keeps = keepsRunning ? { keepsRunning: true } : {}
+  return hooks.before || hooks.after || hasOptions(set) || keepsRunning ? { ...hooks, always: Boolean(always && hooks.after), ...keeps, ...set } : null
 }
 
 /** What a script can have: no JVM of the plugin's, and its own line chains commands. */
-export const scriptHooks = ({ env, profiles }: Hooks): Hooks => ({ before: '', after: '', always: false, ...(env ? { env } : {}), ...(profiles ? { profiles } : {}) })
+export const scriptHooks = ({ env, profiles, keepsRunning }: Hooks): Hooks => ({
+  before: '',
+  after: '',
+  always: false,
+  ...(keepsRunning ? { keepsRunning } : {}),
+  ...(env ? { env } : {}),
+  ...(profiles ? { profiles } : {})
+})
 
 /** The commands alone, as a run keeps them: never the options, whose values may be secrets. */
 export const hookCommands = (hooks: Hooks | undefined): Hooks | undefined =>
@@ -62,6 +71,7 @@ export const hooksText = (hooks: Hooks | undefined): string[] =>
     ? [
         hooks.before && `Before: ${hooks.before}`,
         hooks.after && `After${hooks.always ? ', also when it fails or is stopped' : ''}: ${hooks.after}`,
+        hooks.keepsRunning ? 'Keeps running: agents do not wait for its end' : '',
         ...optionsText(hooks)
       ].filter(Boolean)
     : []

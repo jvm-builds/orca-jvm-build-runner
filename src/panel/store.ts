@@ -249,6 +249,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     stop: (key: string) => mutate(() => request('script.stop', { key })),
     restart: (key: string) => mutate(() => request('script.restart', { key })),
     focus: (key: string) => mutate(() => request('script.focus', { key })),
+    dismiss: (key: string) => mutate(() => request('script.dismiss', { key })),
+    fix: (key: string) => mutate(() => request('script.fix', { key })),
     pin: (key: string, pinned: boolean) => mutate(() => request('script.pin', { key, pinned })),
     clearUsage: () => mutate(() => request('usage.clear')),
     setRunner: (runner: RunnerState) => patch({ runner }),

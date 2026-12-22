@@ -87,6 +87,11 @@
         "title": "Debugger: Resume"
       }
     ],
+    "hooks": [
+      {
+        "event": "agent.tool.before"
+      }
+    ],
     "statusBarItems": [
       {
         "id": "runs",
@@ -112,6 +117,36 @@
         "description": "Agents that Orca starts can list and run the tasks, saved commands and scripts of their worktree, and read the end of a run's output. They then start tasks without a click. Off: they get no tools.",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "agentsOnlyThroughPlugin",
+        "title": "Agents: Run Gradle and Maven only through the plugin",
+        "description": "Agents are asked to run every Gradle and Maven command through the plugin, the tests and compiles they run to check their own changes too, instead of gradlew or mvnw in their shell. Claude Code's shell calls that the plugin could run are refused, with the line to give instead. Their runs close their terminal once they ended; the agent can still read their output. Needs Let agents run tasks.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "agentsFixWith",
+        "title": "Agents: Agent that fixes a failed run",
+        "description": "A Gradle or Maven run of yours that failed has a button, Ask an agent to fix: it starts this agent in that worktree, with what failed, and asks it to wait for your go before it changes code.",
+        "type": "string",
+        "default": "claude",
+        "enum": [
+          "claude",
+          "codex",
+          "gemini",
+          "copilot",
+          "cursor",
+          "opencode"
+        ],
+        "enumLabels": [
+          "Claude Code",
+          "Codex",
+          "Gemini CLI",
+          "GitHub Copilot CLI",
+          "Cursor CLI",
+          "OpenCode"
+        ]
       },
       {
         "key": "gradleDistribution",
@@ -314,6 +349,9 @@
     },
     {
       "kind": "notifications:show"
+    },
+    {
+      "kind": "agent:launch"
     }
   ]
 }

@@ -220,6 +220,10 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--p-ring); }
 .c-row_agent svg { width: 100%; height: 100%; }
 .c-row_debug { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: 4px; color: var(--p-muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; }
 .c-row_debug svg { width: 12px; height: 12px; }
+/* A run's tests, before how it ended: green and red in every palette. */
+.c-row_tests { flex: none; margin-right: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.c-row_passed { color: var(--c-ok); }
+.c-row_failed { color: var(--c-fail); }
 .c-row_hooks { display: inline-flex; flex: none; width: 14px; height: 14px; margin-left: 4px; color: var(--c-hook); }
 .c-row_hooks svg { width: 100%; height: 100%; }
 .c-row_btn.is-set { color: var(--c-hook); }

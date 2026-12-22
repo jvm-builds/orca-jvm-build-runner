@@ -27,6 +27,7 @@ const asEntries = (raw: unknown): HookEntry[] =>
           typeof one.before === 'string' &&
           typeof one.after === 'string' &&
           typeof one.always === 'boolean' &&
+          (one.keepsRunning === undefined || typeof one.keepsRunning === 'boolean') &&
           one.before.length <= MAX_HOOK &&
           one.after.length <= MAX_HOOK &&
           !/[\r\n]/.test(one.before + one.after) &&

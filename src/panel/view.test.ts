@@ -137,6 +137,34 @@ test('finished runs say how they ended', () => {
   assert.match(renderBody(state({ tab: 'running' })), /data-action="stop"/)
 })
 
+test('a finished run counts its tests, in every tab, and not while it runs', () => {
+  const tested = (patch: Partial<RunEntry>, tab: PanelState['tab'] = 'running') => renderBody(state({ tab, runner: { ...runner, runs: [{ ...runner.runs[0], ...patch }] } }))
+  const failed = { finishedAt: 12_001, exitCode: 1, tests: { passed: 214, failed: 2, skipped: 3 } }
+  for (const tab of ['running', 'all', 'frequent'] as const) {
+    assert.match(tested(failed, tab), /c-row_tests" title="Tests: 214 passed, 2 failed, 3 skipped"><span class="c-row_passed">✓ 214<\/span> <span class="c-row_failed">✗ 2<\/span><\/span>/, tab)
+  }
+  assert.match(tested({ finishedAt: 12_001, exitCode: 0, tests: { passed: 5, failed: 0, skipped: 0 } }), /c-row_passed">✓ 5</)
+  assert.ok(!tested({ finishedAt: 12_001, exitCode: 1, tests: { passed: 0, failed: 3, skipped: 0 } }).includes('c-row_passed'))
+  assert.ok(!tested({ tests: { passed: 5, failed: 0, skipped: 0 } }).includes('c-row_tests'))
+  assert.ok(!tested({ finishedAt: 12_001, exitCode: 0 }).includes('c-row_tests'))
+})
+
+test('a run whose terminal the plugin closed: × dismisses it, and there is no terminal to go to', () => {
+  for (const tab of ['running', 'all'] as const) {
+    const html = renderBody(state({ tab, runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, exitCode: 0, agent: true, closed: true }] } }))
+    assert.match(html, /data-action="dismiss"[^>]*title="Dismiss [^"]*: its terminal was closed"/, tab)
+    assert.ok(!html.includes('data-action="focus"'), tab)
+  }
+})
+
+test('a failed Gradle or Maven run of the person can be given to an agent to fix', () => {
+  const html = (patch: Partial<RunEntry>, tab: PanelState['tab'] = 'running') => renderBody(state({ tab, runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, ...patch }] } }))
+  for (const tab of ['running', 'all'] as const) assert.match(html({ exitCode: 1 }, tab), /data-action="fix"[^>]*title="Ask an agent to fix /, tab)
+  for (const patch of [{ exitCode: 0 }, { exitCode: 130 }, { exitCode: 1, agent: true as const }, { exitCode: 1, tool: 'shell' as const }, { exitCode: 1, skipped: true }, { exitCode: undefined, finishedAt: undefined }]) {
+    assert.ok(!html(patch).includes('data-action="fix"'), JSON.stringify(patch))
+  }
+})
+
 test('shows the worker notice and errors', () => {
   assert.match(renderBody(state({ scan: { ...SCAN, notice: 'Remote (SSH) workspaces are not supported yet.' } })), /not supported/)
   assert.match(renderBody(state({ error: 'boom' })), /c-notice is-danger">boom/)
