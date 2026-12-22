@@ -65,9 +65,11 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, hooks: al
   // The editor opens on the focused worktree's build; a saved command is the same one in every worktree.
   const id = section.current && !running ? savedId(row.script) : null
   const edit = id ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(id)}"`, 'is-quiet') : ''
-  // A command typed to run once is not kept: there is nothing to pin.
+  // A command typed to run once is not kept until its star saves it, pinned.
   const once = Boolean(run?.line && !savedId(row.script))
-  const pin = once ? '' : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
+  const pin = once
+    ? iconButton('star', 'keep', `Keep ${name}: save it as a command, pinned in the Frequent tab`, data, 'is-quiet')
+    : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
   const hooks = allHooks.get(row.key)
   // A command typed to run once has nothing to keep them for.
   const around = once || running ? '' : hooksButton(hooks, where, data, hooks ? '' : 'is-quiet')

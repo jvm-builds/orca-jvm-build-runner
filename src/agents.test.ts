@@ -515,6 +515,27 @@ test('an agent that asks for the tasks has Gradle list a build it never listed, 
   }
 })
 
+test('the star of a line an agent typed saves it as a command, pinned; the same line twice is one command', async () => {
+  const host = workspaceHost()
+  const worker = await mount(host)
+  const keep = async () => {
+    await call('run_task', { task: ':app:clean :app:test --tests PriceTest', build: 'shop' })
+    const [run] = (await worker.request('runner.state')).runs
+    assert.equal(run.line, ':app:clean :app:test --tests PriceTest')
+    const state = await worker.request('script.keep', { key: run.key })
+    const [kept] = state.runs
+    assert.equal(kept.id, run.id, 'the same run, now of the saved command')
+    assert.match(kept.script, /^@/)
+    assert.ok(state.pins.some((pin) => pin.endsWith(`::${kept.script}`)), 'pinned')
+    return kept.script
+  }
+  const first = await keep()
+  // Saved, an agent finds it by its name: the line.
+  assert.match((await call('list_tasks', { query: 'clean test PriceTest' })).text, /^- :app:clean :app:test --tests PriceTest \(saved command: /)
+  // The same line again, typed anew: its star finds the command it already is.
+  assert.equal(await keep(), first)
+})
+
 test('a quoted word cannot bring a command of its own', async () => {
   for (const [shellSyntax, sign] of [['powershell', '&'], ['powershell', '\u2019'], ['posix', '\x03']]) {
     const host = workspaceHost({ agentsRunTasks: true, shellSyntax })

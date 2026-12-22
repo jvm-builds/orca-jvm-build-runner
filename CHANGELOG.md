@@ -31,6 +31,8 @@ release moves them under its version.
 - Run options have a box "Keeps running until it is stopped, such as a server", for tasks, commands and scripts. An agent
   that starts such a row gets its answer after 5 seconds, once it started, and task_status answers at once for it. An
   agent can start something in the background itself, such as a server it knows.
+- A line typed to run once, yours or an agent's, has a ☆ in the Running tab: it saves the line as a command named
+  after it, pinned in the Frequent tab. The same line kept twice is one command.
 
 ## 0.11.0 (2026-12-21)
 

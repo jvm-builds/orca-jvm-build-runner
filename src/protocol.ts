@@ -32,6 +32,7 @@ declare module 'orca' {
     'script.fix': { input: KeyInput; output: RunnerState }
     /** Takes off the row of a run whose terminal the plugin closed. */
     'script.dismiss': { input: KeyInput; output: RunnerState }
+    'script.keep': { input: KeyInput; output: RunnerState }
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets every run count. */
     'usage.clear': { output: RunnerState }

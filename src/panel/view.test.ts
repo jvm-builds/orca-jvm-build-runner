@@ -157,6 +157,13 @@ test('a run whose terminal the plugin closed: × dismisses it, and there is no t
   }
 })
 
+test('a line typed to run once has a star that keeps it, as a saved command', () => {
+  const line = ':app:test --tests PriceTest'
+  const html = renderBody(state({ tab: 'running', runner: { ...runner, runs: [{ ...runner.runs[0], line, script: line, agent: true }] } }))
+  assert.match(html, /data-action="keep"[^>]*title="Keep [^"]*: save it as a command, pinned in the Frequent tab"/)
+  assert.ok(!html.includes('data-action="pin"'))
+})
+
 test('a failed Gradle or Maven run of the person can be given to an agent to fix', () => {
   const html = (patch: Partial<RunEntry>, tab: PanelState['tab'] = 'running') => renderBody(state({ tab, runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, ...patch }] } }))
   for (const tab of ['running', 'all'] as const) assert.match(html({ exitCode: 1 }, tab), /data-action="fix"[^>]*title="Ask an agent to fix /, tab)

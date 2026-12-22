@@ -702,6 +702,28 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     return publish()
   })
 
+  /** A name for a typed line that becomes a saved command: the line itself, shortened, and told apart from the others. */
+  const nameForLine = (line: string, taken: readonly string[]): string => {
+    const MAX = 60
+    const base = line.length > MAX ? `${line.slice(0, MAX - 1).trimEnd()}…` : line
+    const used = new Set(taken.map((name) => name.toLowerCase()))
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base.slice(0, MAX - ` (${n})`.length)} (${n})`
+      if (!used.has(name.toLowerCase())) return name
+    }
+  }
+
+  // ☆ on a line typed to run once, by the person or an agent: it is saved as a command, pinned in the Frequent tab.
+  orca.panels.handle('script.keep', async ({ key }) => {
+    const run = await runs.find(key)
+    if (!run?.line || savedId(run.script)) return publish()
+    const own = commandsOf(await commands.list(), run.target.buildId, await workspaces.all())
+    const saved = own.find((one) => one.line === run.line) ?? (await commands.save(run.target.buildId, { name: nameForLine(run.line, own.map((one) => one.name)), line: run.line }))
+    await favorites.pin(scriptKey(saved.build, savedScript(saved.id)), true)
+    await runs.becomes(run.id, savedScript(saved.id))
+    return publish()
+  })
+
   orca.panels.handle('script.dismiss', async ({ key }) => {
     const run = await runs.find(key)
     if (run?.closed) {

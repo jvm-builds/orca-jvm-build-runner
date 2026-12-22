@@ -178,6 +178,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   restart: (el) => store.restart(el.dataset.key ?? ''),
   focus: (el) => store.focus(el.dataset.key ?? ''),
   dismiss: (el) => store.dismiss(el.dataset.key ?? ''),
+  keep: (el) => store.keep(el.dataset.key ?? ''),
   fix: (el) => store.fix(el.dataset.key ?? ''),
   pin: (el) => store.pin(el.dataset.key ?? '', el.dataset.pinned !== 'true'),
   'clear-usage': () => store.clearUsage(),

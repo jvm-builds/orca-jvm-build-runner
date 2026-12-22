@@ -1,5 +1,6 @@
 // The runs started from the panel: which ones go on, which ended and how, whose terminal was closed.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { scriptKey } from '../core/runner-state'
 import type { Progress } from '../core/hooks'
 import { afterFailed, isFinished } from '../core/run-status'
 import { hasTests, type TestCounts } from '../core/test-results'
@@ -179,6 +180,15 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
         // Followed even when saving failed: memory has it.
         watch()
       }
+    },
+    /** A run of a typed line, now of the saved command it became: its row is that command's. */
+    becomes: async (id: string, script: string): Promise<void> => {
+      await cell.update((runs) => {
+        const run = runs.find((one) => one.id === id)
+        if (!run) return runs
+        const key = scriptKey(run.projectPath, script)
+        return runs.filter((one) => one.key !== key).map((one) => (one.id === id ? { ...one, script, key } : one))
+      })
     },
     /** Marks a run whose terminal the plugin is about to close: it stays listed. */
     markClosed: async (id: string): Promise<void> => {

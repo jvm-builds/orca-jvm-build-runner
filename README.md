@@ -92,7 +92,7 @@ Hover a row for its actions:
 | `>_` | Go to the terminal of a running task |
 | ⟳ | Restart: close the terminal and run the task again |
 | ■ | Stop a running task: close its terminal |
-| ☆ / ★ | Pin to / unpin from the Frequent tab |
+| ☆ / ★ | Pin to / unpin from the Frequent tab. On a line typed to run once, yours or an agent's, ☆ saves it as a command named after the line, pinned |
 | ✎ / 🗑 | Change or delete a command or script of your own (deleting takes a second click) |
 | ─●─ | Run options: commands before or after the task, and the options of its app (see [Run options](#run-options)) |
 
@@ -189,7 +189,7 @@ Command  -pl app -am install -DskipTests && -pl app spring-boot:run
   the plugin adds the option that allows it.
 - **Save** lists the command under *My commands* on top of its build and pins it, so it shows in the Frequent tab of every
   worktree of the project. Unpinning only takes it out of that tab. ✎ changes it, from either tab.
-- **Run once** runs the line without keeping or counting it.
+- **Run once** runs the line without keeping or counting it. The ☆ of its row in the Running tab saves it later.
 
 A command runs in one terminal. Its row and the status bar say which step is on (`2/2 bootRun`), and one notification
 follows at the end, which names the step that failed. ⟳ starts again from the first step, with the command as it is now.
