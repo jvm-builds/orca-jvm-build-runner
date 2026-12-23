@@ -1,10 +1,11 @@
 // The Debug view of a file: its code, read only, with the breakpoints in the margin and the line where the app is paused.
 // Orca shows it in an editor tab, next to its own editor.
-import type { CodeState } from '../core/debug'
+import type { CodeState, Variable } from '../core/debug'
 import { moveOf } from '../core/debug-keys'
+import { chainAt, wordAt } from '../core/hover'
 import { languageOf } from '../core/languages'
 import { sourceId } from '../core/source-id'
-import { codeHtml, editHtml, elsewhereHtml, lineMarks, menuOf, type LineMark } from './view'
+import { codeHtml, editHtml, elsewhereHtml, hoverHtml, lineMarks, menuOf, type LineMark, type OpenInHover } from './view'
 
 const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 const about = byId('about')
@@ -72,6 +73,8 @@ const goTo = (number: number, flash: boolean): void => {
 }
 
 const show = (next: CodeState | null): void => {
+  // A step or a resume: what the popup said may be wrong now.
+  if (next?.thread !== state?.thread || next?.here !== state?.here || !next?.thread) closeHover()
   state = next
   about.textContent = next ? `${next.path} · read only` : 'Not a source file of the worktree you are in: no breakpoints here'
   about.title = about.textContent
@@ -192,7 +195,10 @@ code.addEventListener('scroll', closeMenu, { passive: true })
 window.addEventListener('blur', closeMenu)
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') return closeMenu()
+  if (event.key === 'Escape') {
+    closeHover()
+    return closeMenu()
+  }
   if (!menu.hidden && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
     event.preventDefault()
     const items = [...menu.children] as HTMLElement[]
@@ -206,6 +212,157 @@ document.addEventListener('keydown', (event) => {
   if (event.repeat || !state?.thread) return
   const { thread, root, path } = state
   act(() => (move === 'resume' ? request('debug.resume', { thread }) : request('debug.step', { thread, kind: move, seenIn: { root, path } })))
+})
+
+// --- What a name holds, while the thread is paused in this file
+
+const hover = byId('hover')
+/** How long the pointer rests on a name: the setting "Debugger: Hover delay (ms)". */
+let hoverDelay = 400
+const readHoverDelay = (): void => {
+  orca.settings.get('debugHoverDelay').then(
+    (value) => (hoverDelay = typeof value === 'number' && value >= 100 ? Math.min(value, 3000) : 400),
+    () => undefined
+  )
+}
+readHoverDelay()
+orca.settings.onDidChange(({ key }) => key === 'debugHoverDelay' && readHoverDelay())
+
+/** What the popup shows, and the box of its name: leaving both closes it. */
+let shown: { variable: Variable; box: DOMRect; opened: OpenInHover } | null = null
+let resting: ReturnType<typeof setTimeout> | undefined
+let closing: ReturnType<typeof setTimeout> | undefined
+/** Answers of earlier pointings come too late. */
+let pointed = 0
+
+const closeHover = (): void => {
+  clearTimeout(resting)
+  clearTimeout(closing)
+  pointed++
+  shown = null
+  hover.hidden = true
+}
+
+const paintHover = (): void => {
+  if (!shown) return
+  hover.innerHTML = hoverHtml(shown.variable, shown.opened)
+}
+
+/** Under the name, or over it when there is no room below. */
+const placeHover = (box: DOMRect): void => {
+  hover.hidden = false
+  const { offsetWidth: width, offsetHeight: height } = hover
+  const below = box.bottom + 2 + height <= window.innerHeight
+  hover.style.left = `${Math.max(4, Math.min(box.left, window.innerWidth - width - 4))}px`
+  hover.style.top = `${below ? box.bottom + 2 : Math.max(4, box.top - height - 2)}px`
+}
+
+type Caret = { node: Node; offset: number }
+const caretAt = (x: number, y: number): Caret | null => {
+  const position = document.caretPositionFromPoint?.(x, y)
+  if (position) return { node: position.offsetNode, offset: position.offset }
+  const range = document.caretRangeFromPoint?.(x, y)
+  return range ? { node: range.startContainer, offset: range.startOffset } : null
+}
+
+/** Texts, comments and numbers hold no names. */
+const NO_NAMES = ['is-comment', 'is-string', 'is-number', 'is-annotation']
+
+/** The name under the pointer: its line, the chain to read, and its box. Null when it is no name, or the pointer is beside it. */
+const nameAt = (x: number, y: number): { line: number; chain: string[]; box: DOMRect } | null => {
+  const caret = caretAt(x, y)
+  if (!caret || caret.node.nodeType !== Node.TEXT_NODE) return null
+  const parent = caret.node.parentElement
+  const text = parent?.closest('.c-line_text')
+  if (!parent || !text || NO_NAMES.some((name) => parent.classList.contains(name))) return null
+  const before = document.createRange()
+  before.setStart(text, 0)
+  before.setEnd(caret.node, caret.offset)
+  const offset = before.toString().length
+  const lineText = text.textContent ?? ''
+  const word = wordAt(lineText, offset)
+  if (!word) return null
+  // The word as a range of its own text node, to know whether the pointer is on it.
+  const nodeStart = offset - caret.offset
+  const length = caret.node.textContent?.length ?? 0
+  if (word.start < nodeStart || word.end > nodeStart + length) return null
+  const range = document.createRange()
+  range.setStart(caret.node, word.start - nodeStart)
+  range.setEnd(caret.node, word.end - nodeStart)
+  const box = range.getBoundingClientRect()
+  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null
+  const chain = chainAt(lineText, word.start, word.end, JAVA)
+  const line = Number(text.parentElement?.dataset.line)
+  return chain && Number.isInteger(line) ? { line, chain, box } : null
+}
+
+const isIn = (box: DOMRect, x: number, y: number): boolean => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+
+const pointAt = async (x: number, y: number): Promise<void> => {
+  // Only in the file of the line of the stack shown, while it is paused.
+  if (!state?.thread || state.here === null) return
+  const found = nameAt(x, y)
+  if (!found) return
+  const mine = ++pointed
+  const { root, path } = state
+  const { variable } = await request('code.hover', { root, path, line: found.line, chain: found.chain }).catch(() => ({ variable: null }))
+  if (mine !== pointed || !variable) return
+  shown = { variable, box: found.box, opened: {} }
+  paintHover()
+  placeHover(found.box)
+}
+
+code.addEventListener('pointermove', (event) => {
+  const { clientX: x, clientY: y } = event
+  if (shown) {
+    if (isIn(shown.box, x, y)) return clearTimeout(closing)
+    // A moment to reach the popup.
+    clearTimeout(closing)
+    closing = setTimeout(closeHover, 300)
+    return
+  }
+  clearTimeout(resting)
+  pointed++
+  resting = setTimeout(() => void pointAt(x, y), hoverDelay)
+})
+code.addEventListener('pointerleave', () => {
+  clearTimeout(resting)
+  if (shown) closing = setTimeout(closeHover, 300)
+})
+hover.addEventListener('pointerenter', () => clearTimeout(closing))
+hover.addEventListener('pointerleave', () => {
+  clearTimeout(closing)
+  closing = setTimeout(closeHover, 300)
+})
+code.addEventListener('scroll', closeHover, { passive: true })
+window.addEventListener('blur', closeHover)
+
+// An object opens in the popup, as in the Debug tab.
+hover.addEventListener('click', (event) => {
+  const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-object]') : null
+  if (!row || !shown) return
+  const { path = '', object = '', tag = '' } = row.dataset
+  const now = shown
+  if (now.opened[path]) {
+    // Closing one closes what is open inside it.
+    for (const key of Object.keys(now.opened)) if (key === path || key.startsWith(`${path}/`)) delete now.opened[key]
+    return paintHover()
+  }
+  now.opened[path] = 'loading'
+  paintHover()
+  void request('debug.children', { id: object, tag }).then(
+    ({ variables }) => {
+      if (shown !== now) return
+      now.opened[path] = variables
+      paintHover()
+      placeHover(now.box)
+    },
+    () => {
+      if (shown !== now) return
+      delete now.opened[path]
+      paintHover()
+    }
+  )
 })
 
 // --- Back to Orca's editor

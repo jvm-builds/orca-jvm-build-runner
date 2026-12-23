@@ -22,6 +22,7 @@ export const Command = {
   typeSignature: [2, 1],
   fields: [2, 4],
   methods: [2, 5],
+  staticValues: [2, 6],
   sourceFile: [2, 7],
   superclass: [3, 1],
   lineTable: [6, 1],

@@ -57,6 +57,10 @@ release moves them under its version.
 - A setting "Agents: Show the Running tab when an agent starts a run", off by default. On, the panel shows its Running
   tab when an agent of the worktree you are in starts or restarts something; not while you are using the panel or a
   thread is paused, and a closed panel stays closed. Your own runs never change the tab.
+- Point at a name in the Debug view while a thread is paused in that file, and a popup shows its type and value, as in
+  IntelliJ: a local of the paused method, a field, a static field, or a chain such as `order.total`. An object opens in
+  it. It only reads: no method is called. A setting "Debugger: Hover delay (ms)" sets how long the pointer rests, 400 by
+  default.
 
 ## 0.11.0 (2026-12-21)
 

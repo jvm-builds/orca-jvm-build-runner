@@ -1,5 +1,5 @@
 // The Debug view: the code of a file as HTML, and the marks of each line. Pure, as src/panel/view.ts is.
-import type { CodeState, ShownBreakpoint } from '../core/debug'
+import type { CodeState, ShownBreakpoint, Variable } from '../core/debug'
 import { tokenLines } from '../core/highlight'
 import type { Language } from '../core/languages'
 import { esc } from '../panel/html'
@@ -55,6 +55,26 @@ export const editHtml = (line: number): string => `Now click ${SOURCE_ICON} abov
 
 export const elsewhereHtml = (connectedFrom: string): string =>
   `The debugger is connected from <b>${esc(connectedFrom)}</b>: breakpoints here do not stop the app. <button class="c-bar_btn" data-use>Use this worktree instead</button>`
+
+/** What the person opened in a hover popup: what each object holds, by its path, `loading` until it came. */
+export type OpenInHover = Record<string, Variable[] | 'loading'>
+
+const hoverRows = (list: readonly Variable[], opened: OpenInHover, parent: string, depth: number): string =>
+  list
+    .map((one, at) => {
+      // Two fields can have one name, when a class hides that of its parent.
+      const path = `${parent}/${at}:${one.name}`
+      const inside = opened[path]
+      const data = one.object ? ` data-path="${esc(path)}" data-object="${esc(one.object.id)}" data-tag="${esc(one.object.tag)}" aria-expanded="${inside !== undefined}"` : ''
+      const row = `<div class="c-hover_row${inside ? ' is-open' : ''}" style="--depth: ${depth}"${data} title="${esc([one.name, one.type, one.text].filter(Boolean).join('\n'))}"><span class="c-hover_chev">${one.object ? '▸' : ''}</span><span class="c-hover_name">${esc(one.name)}</span><span class="c-hover_value${one.text === 'null' ? ' is-null' : ''}">${esc(one.text)}</span></div>`
+      if (!inside || inside === 'loading') return row
+      return row + (inside.length ? hoverRows(inside, opened, path, depth + 1) : `<div class="c-hover_row is-none" style="--depth: ${depth + 1}">empty</div>`)
+    })
+    .join('')
+
+/** A name pointed at while the thread is paused: its type, its value, and what is open of it. */
+export const hoverHtml = (variable: Variable, opened: OpenInHover): string =>
+  `${variable.type ? `<div class="c-hover_type">${esc(variable.type)}</div>` : ''}${hoverRows([variable], opened, '', 0)}`
 
 export type MenuItem = { action: 'toggle' | 'pause' | 'remove'; label: string }
 

@@ -258,6 +258,15 @@
         "default": true
       },
       {
+        "key": "debugHoverDelay",
+        "title": "Debugger: Hover delay (ms)",
+        "description": "How long the pointer rests on a name in the Debug view, while a thread is paused there, before its value shows.",
+        "type": "integer",
+        "default": 400,
+        "minimum": 100,
+        "maximum": 3000
+      },
+      {
         "key": "shellSyntax",
         "title": "Terminal: Shell syntax",
         "description": "The shell of your terminals: POSIX (bash, zsh, Git Bash) or PowerShell. Commands are typed for it, and task listings use its variables, such as PATH.",

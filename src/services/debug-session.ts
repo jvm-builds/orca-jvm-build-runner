@@ -17,6 +17,7 @@ import {
   type Value
 } from '../core/jdwp'
 import { decimalText, type BreakpointState, type ObjectRef, type Variable } from '../core/debug'
+import { localAt } from '../core/hover'
 import type { Jdwp, JdwpListeners } from './jdwp-connection'
 
 /** `type` is the class of the file, `com.example.Shop`: its nested classes are looked at too. */
@@ -394,6 +395,53 @@ export const attach = async (open: (listeners: JdwpListeners) => Promise<Jdwp>, 
     return self && self.value !== null ? [await show('this', self), ...shown] : shown
   }
 
+  /**
+   * A field by its name, in `type` and the classes it extends, the nearest first. A static one is read from its class;
+   * one of an object only with `object`.
+   */
+  const fieldValue = async (object: Id | null, type: Id, name: string): Promise<Value | undefined> => {
+    for (let at = type; !isNone(at); at = await superclassOf(at)) {
+      const field = (await fieldsOf(at)).find((one) => one.name === name)
+      if (!field) continue
+      if (field.isStatic) return (await ask('staticValues', (to) => to.id('type', at).int(1).id('field', field.id), (from) => from.list(() => from.value())))[0]
+      return object === null ? undefined : (await ask('fieldValues', (to) => to.id('object', object).int(1).id('field', field.id), (from) => from.list(() => from.value())))[0]
+    }
+    return undefined
+  }
+
+  /**
+   * What a chain of names pointed at on `line` holds, in a paused frame: `['order', 'total']`. The first is `this`, a
+   * local that lives on that line and now, else a field of the paused object or a static one of its class. The next ones
+   * are fields, or the length of an array. Only reads: no method is called. Null when there is nothing to show.
+   */
+  const read = async (thread: Id, { id, location }: Frame, chain: readonly string[], line: number): Promise<Variable | null> => {
+    const [first, ...rest] = chain
+    if (first === undefined) return null
+    const self = await ask('thisObject', (to) => to.id('object', thread).id('frame', id), (from): Value | null => from.value()).catch(orElse<Value | null>(null))
+    const selfId = self && self.value !== null ? (self.value as Id) : null
+    let value: Value | undefined
+    if (first === 'this') value = selfId ? self! : undefined
+    else {
+      const key = `${location.type} ${location.method}`
+      const [slots, lines] = await Promise.all([readSlots(key), readLines(key)])
+      const local = localAt(slots.filter((slot) => slot.name !== 'this'), lines, line, first, location.index)
+      // It lives on that line, but has no value yet, or none any more.
+      if (local === null) return null
+      value = local
+        ? (await ask('frameValues', (to) => to.id('object', thread).id('frame', id).int(1).int(local.slot).byte(local.signature.charCodeAt(0)), (from) => from.list(() => from.value())))[0]
+        : await fieldValue(selfId, selfId ? await typeOf(selfId) : location.type, first)
+    }
+    for (const name of rest) {
+      if (!value || value.value === null || isPrimitive(value.tag)) return null
+      const object = value.value as Id
+      if (value.tag === '[') {
+        if (name !== 'length') return null
+        value = { tag: 'I', value: await lengthOf(object) }
+      } else value = await fieldValue(object, await typeOf(object), name)
+    }
+    return value ? show(chain.join('.'), value) : null
+  }
+
   // --- Going on
 
   const resume = async (thread: Id): Promise<void> => {
@@ -427,5 +475,5 @@ export const attach = async (open: (listeners: JdwpListeners) => Promise<Jdwp>, 
     jdwp.close()
   }
 
-  return { version, start: () => start(), addBreakpoints, removeBreakpoint, framesOf, variables, namesIn, children, resume, step, detach }
+  return { version, start: () => start(), addBreakpoints, removeBreakpoint, framesOf, variables, namesIn, children, read, resume, step, detach }
 }

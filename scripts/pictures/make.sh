@@ -39,7 +39,7 @@ case $WOUT in /*) URL="file://$WOUT" ;; *) URL="file:///$WOUT" ;; esac
 # shot <name> <width> <height> <scale>
 shot() {
   "$BROWSER" --headless=new --disable-gpu --no-first-run --user-data-dir="$WOUT/browser" --hide-scrollbars \
-    --virtual-time-budget=3000 --force-device-scale-factor="$4" --window-size="$2,$3" \
+    --virtual-time-budget=6000 --force-device-scale-factor="$4" --window-size="$2,$3" \
     --screenshot="$WOUT/$1.png" "$URL/$1.html" >/dev/null 2>&1
   cp "$OUT/$1.png" "$REPO/resources/$1.png"
   echo "resources/$1.png"

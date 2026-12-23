@@ -370,7 +370,7 @@ not its command line, which can hold the values of its run options. The plugin n
 
 The **Debug** tab connects to a Java app that runs on this computer, stops it at a line and shows what its variables hold.
 
-![A Java file stopped at a breakpoint, next to the Debug tab with its variables and its stack](resources/debugger.png)
+![A Java file stopped at a breakpoint, with the popup of a variable pointed at, next to the Debug tab with its variables and its stack](resources/debugger.png)
 
 <a id="start-a-task-in-debug"></a>**Start a task in debug.** Click the bug next to ▶ of a Gradle or Maven task, or of a
 command of yours. Then add breakpoints as in step 3 below, before or while it runs.
@@ -430,6 +430,11 @@ view is the pen at the top right of their tab, and what the debugger opens.
 
 - Click next to a line number to add a breakpoint, and again to remove it. Right-click the dot to turn it off, or to pause the
   whole app.
+- **Point at a name** while a thread is paused in that file: after a moment, a popup shows its type and value, and an object
+  opens in it, as in the Debug tab. A name after dots reads the whole chain: `total` in `order.total` shows `order.total`.
+  Locals show only in the method that is paused, on the lines where they live and once they have a value; the fields of
+  the paused object and the static ones of its class show anywhere in the file. It only reads: a method name shows
+  nothing, and no method is called, nor `items[0]`. **Debugger: Hover delay (ms)** sets the moment, 400 by default.
 - **Edit** sets Orca's editor to the same line; then click `<>` (**Source**), next to the pen. Orca lets no plugin make that switch.
 - Orca does not tell a plugin which file a view shows. It is found by its text, package and class, in the worktree you are in.
 
@@ -546,6 +551,7 @@ deletes its logs after 14.
 | Maven: Extra arguments | Added to every run, e.g. `-T1C` | empty |
 | Maven: Build needed modules | Phases run on one module also run on the modules it needs (`-am`) | on |
 | Debugger: Show the Debug tab when a breakpoint stops | Opens the panel on its Debug tab when a breakpoint pauses an app connected from the worktree you are in, for every connection and task in debug | on |
+| Debugger: Hover delay (ms) | How long the pointer rests on a name in the Debug view before its value shows, from 100 to 3000 | 400 |
 | Terminal: Shell syntax | The shell of your terminals, `POSIX` (bash, zsh, Git Bash) or `PowerShell`: commands are typed for it, and task listings use its variables | `POSIX` |
 | General: Notify when a task finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Show in status bar | `Always`, `Only while a task runs` or `Never` | `Always` |
@@ -785,12 +791,13 @@ src/
     java-files.ts         from a typed class to a file, and from the stack back to it
     languages.ts          the languages the debugger knows: endings and keywords
     highlight.ts          colours for code
+    hover.ts              the chain of names pointed at in the Debug view, and the locals of a line
     source-id.ts          finds the file a Debug view shows
     folders.ts, node-fs.ts, tool-run.ts, types.ts
   code/                   the Debug view of a file
     index.html, code.css  markup and styles
-    view.ts               code and breakpoints → HTML (pure, escaped)
-    main.ts               clicks in the margin, the menu, keys and scrolling
+    view.ts               code, breakpoints and the hover popup → HTML (pure, escaped)
+    main.ts               clicks in the margin, the menu, keys, scrolling and pointing at names
   panel/
     index.html, panel.css markup and styles: Orca's theme variables and the plugin's own colours for a state, or the IDEA
                           palette, one set for light themes and one for dark
@@ -815,7 +822,7 @@ scripts/pictures/         draws the pictures of resources/
   make.sh                 bundles the scripts below, opens their pages in a headless browser, saves the PNGs
   cover.ts                the cover of the plugin page
   screenshots.ts          the README's three tabs: dark, light and the IDEA palette
-  debugger.ts             a Debug view and the Debug tab, stopped at a breakpoint
+  debugger.ts             a Debug view and the Debug tab, stopped at a breakpoint, with the popup of a name
 ```
 
 ## 🙏 Where it comes from

@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { CodeState, ShownBreakpoint } from '../core/debug'
 import { LANGUAGES } from '../core/languages'
-import { codeHtml, elsewhereHtml, lineMarks, menuOf } from './view'
+import { codeHtml, elsewhereHtml, hoverHtml, lineMarks, menuOf } from './view'
 
 const one: ShownBreakpoint = { id: 'b', path: 'A.java', line: 3, type: 'A', on: true, pause: 'thread' }
 const STATE: CodeState = { root: '/shop', path: 'A.java', breakpoints: [one], muted: false, thread: null, here: null, top: true, otherCode: false, connectedFrom: null, reveal: null }
@@ -34,4 +34,19 @@ test('a breakpoint does not look ready while the debugger is connected from anot
 test('the menu says what a click changes', () => {
   assert.deepEqual(menuOf(one).map(({ label }) => label), ['Turn off', 'Pause the whole app', 'Remove'])
   assert.deepEqual(menuOf({ ...one, on: false, pause: 'all' }).map(({ label }) => label), ['Turn on', 'Pause only the thread', 'Remove'])
+})
+
+test('a hover shows the type and the value, escaped, and what is open of an object', () => {
+  const order = { name: 'order', type: 'shop.Order', text: 'Order', object: { id: 'k:7', tag: 'L' } }
+  const closed = hoverHtml(order, {})
+  assert.match(closed, /c-hover_type">shop\.Order</)
+  assert.match(closed, /data-object="k:7"[^>]*aria-expanded="false"/)
+  const open = hoverHtml(order, { '/0:order': [{ name: 'total', type: 'int', text: '<90>' }, { name: 'note', type: '', text: 'null' }] })
+  assert.match(open, /is-open/)
+  assert.match(open, /&lt;90&gt;/)
+  assert.equal(open.includes('<90>'), false)
+  assert.match(open, /c-hover_value is-null">null/)
+  assert.match(hoverHtml(order, { '/0:order': [] }), /empty/)
+  // A number has no type line of its own when the JVM gives none, and nothing to open.
+  assert.equal(hoverHtml({ name: 'total', type: '', text: 'null' }, {}).includes('c-hover_type'), false)
 })

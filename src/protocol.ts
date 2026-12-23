@@ -92,6 +92,11 @@ declare module 'orca' {
     /** Finds the file a Debug view shows, as Orca does not name it. Null when the worktree does not have it. */
     'code.open': { input: SourceId; output: CodeState | null }
     'code.state': { input: FileInput; output: CodeState }
+    /**
+     * What a chain of names pointed at on a line holds, such as `['order', 'total']`: only in the file of the line of the
+     * stack shown, while it is paused. Null when it is no value there. Only reads.
+     */
+    'code.hover': { input: FileInput & { line: number; chain: string[] }; output: { variable: Variable | null } }
     /** Adds a breakpoint, or removes the one that is there. */
     'code.toggle': { input: FileInput & { line: number }; output: CodeState }
     /** Goes to a line in Orca's own editor. */

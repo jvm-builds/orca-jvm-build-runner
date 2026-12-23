@@ -643,6 +643,21 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
       if (!from) throw new Error('The debugger is not connected.')
       return withApp(from, await from.jvm.children({ id: id.slice(from.key.length + 1), tag }))
     },
+    /**
+     * What a chain of names pointed at in a Debug view holds: only in the file of the line of the stack shown, while its
+     * thread is paused. Null when it is not a value there, or it cannot be read.
+     */
+    hover: async (root: string, path: string, line: number, chain: readonly string[]): Promise<Variable | null> => {
+      const looked = current
+      const paused = looked ? stops.get(looked.thread) : undefined
+      if (!looked || !paused || paused.from.worktree.path !== root || paused.shown[looked.frame]?.path !== path) return null
+      const frame = paused.frames[looked.frame]
+      if (!frame) return null
+      const found = await paused.from.jvm.read(paused.stop.thread, frame, chain, line).catch(() => null)
+      // It went on while it was read.
+      if (!found || stops.get(looked.thread) !== paused) return null
+      return withApp(paused.from, [found])[0]!
+    },
     /** Lets one thread go on, or all that are paused, in every app. */
     resume: async (thread: string | null): Promise<void> => {
       stepping = null

@@ -54,6 +54,9 @@ const CLICK_MS = 20_000
 /** Build files must be still for this long before Gradle is asked about them without a click. */
 const SETTLE_MS = 5000
 
+/** The most names a hover in the Debug view reads, as in `order.customer.address.city`. */
+const MAX_CHAIN = 12
+
 /** Whether a folder was deleted. A copy of the project in the temp folder, as agents make, was no worktree. */
 const isGone = (dir: string): boolean =>
   !isDirectory(dir) && !dir.toLowerCase().startsWith(`${tmpdir().replace(/\\/g, '/').toLowerCase()}/`)
@@ -402,6 +405,11 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
 
   orca.panels.handle('code.open', (id) => debug.openedCode(id))
   orca.panels.handle('code.state', ({ root, path }) => debug.codeState(root, path))
+  orca.panels.handle('code.hover', async ({ root, path, line, chain }) => {
+    // Names only: a chain is read field by field, and nothing else is.
+    const names = Array.isArray(chain) && chain.length <= MAX_CHAIN && chain.every((one) => typeof one === 'string' && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(one))
+    return { variable: names && Number.isInteger(line) ? await debug.hover(root, path, line, chain) : null }
+  })
   orca.panels.handle('code.toggle', async ({ root, path, line }) => {
     await debug.toggleAt(root, path, line)
     await tellDebug()

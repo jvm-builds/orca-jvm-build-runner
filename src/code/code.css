@@ -58,3 +58,16 @@ button:focus-visible { outline: 1px solid var(--orca-ring); }
 .c-menu { position: fixed; z-index: 2; min-width: 170px; padding: 4px; border: 1px solid var(--orca-border, var(--orca-input)); border-radius: 6px; background: var(--orca-popover, var(--orca-background)); box-shadow: 0 4px 16px rgb(0 0 0 / .3); }
 .c-menu button { display: block; width: 100%; padding: 4px 10px; border-radius: 4px; text-align: left; }
 .c-menu button:is(:hover, :focus-visible) { background: var(--orca-accent); color: var(--orca-accent-foreground); outline: none; }
+
+/* What a name holds, while a thread is paused: as the variables of the Debug tab. */
+.c-hover { position: fixed; z-index: 3; min-width: 200px; max-width: min(600px, 90vw); max-height: 50vh; overflow: auto; padding: 4px 0; border: 1px solid var(--orca-border, var(--orca-input)); border-radius: 6px; background: var(--orca-popover, var(--orca-background)); box-shadow: 0 4px 16px rgb(0 0 0 / .3); font: 12px/1.5 var(--code-font); }
+.c-hover_type { padding: 0 10px 2px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-hover_row { display: flex; align-items: baseline; gap: 6px; min-height: 20px; padding: 1px 10px 1px calc(6px + var(--depth) * 14px); white-space: nowrap; }
+.c-hover_row[data-object] { cursor: pointer; }
+.c-hover_row[data-object]:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+.c-hover_chev { flex: none; width: 10px; color: var(--orca-muted-foreground); }
+.c-hover_row.is-open .c-hover_chev { transform: rotate(90deg); }
+.c-hover_name { flex: none; max-width: 50%; color: var(--keyword); overflow: hidden; text-overflow: ellipsis; }
+.c-hover_value { min-width: 0; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.c-hover_value.is-null { color: var(--amber); }
+.c-hover_row.is-none { padding-left: calc(22px + var(--depth) * 14px); color: var(--orca-muted-foreground); }
