@@ -668,3 +668,37 @@ test('Maven: modules, goals, options and steps, and the build to choose when sev
     './mvnw -pl app -am test', './mvnw verify', './mvnw -pl app flyway:migrate', './mvnw clean install -DskipTests && ./mvnw -pl app spring-boot:run'
   ])
 })
+
+const runningShown = (worker: { posts: readonly { event: string; payload?: unknown }[] }) =>
+  worker.posts.filter((post) => post.event === 'panel.show' && (post.payload as { tab: string }).tab === 'running').length
+
+test('with the setting on, an agent of the worktree the person is in shows the Running tab; the person does not', async () => {
+  const host = workspaceHost({ agentsRunTasks: true, agentsShowRunning: true })
+  host.respond('workspace.readContext', { workspaceId: 'ws-1', branch: 'main', displayName: 'demo', terminals: [] })
+  const worker = await mount(host)
+  await call('run_task', { task: ':app:test', build: 'shop', background: 'true' })
+  assert.equal(runningShown(worker), 1)
+  // Already running: nothing new started.
+  await call('run_task', { task: ':app:test', build: 'shop', background: 'true' })
+  assert.equal(runningShown(worker), 1)
+  await call('restart_task', { task: ':app:test', background: 'true' })
+  assert.equal(runningShown(worker), 2)
+  await worker.request('script.run', CLICK)
+  await worker.request('script.restart', { key: `${SHOP}|:app::build` })
+  assert.equal(runningShown(worker), 2)
+})
+
+test('the Running tab stays as it is for an agent of another worktree', async () => {
+  // The person is in ws-2, the agent in ws-1.
+  const worker = await mount(workspaceHost({ agentsRunTasks: true, agentsShowRunning: true }))
+  await call('run_task', { task: ':app:test', build: 'shop', background: 'true' })
+  assert.equal(runningShown(worker), 0)
+})
+
+test('the Running tab stays as it is with the setting off, its default', async () => {
+  const host = workspaceHost()
+  host.respond('workspace.readContext', { workspaceId: 'ws-1', branch: 'main', displayName: 'demo', terminals: [] })
+  const worker = await mount(host)
+  await call('run_task', { task: ':app:test', build: 'shop', background: 'true' })
+  assert.equal(runningShown(worker), 0)
+})

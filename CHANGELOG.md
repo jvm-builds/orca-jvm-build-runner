@@ -54,6 +54,9 @@ release moves them under its version.
 - Ask an agent to run a build in the background, such as "run the tests in the background", and it goes on once the
   build started, then waits for its end before it says that something works. It was told the build keeps running until
   it is stopped, like a server, and could forget its result.
+- A setting "Agents: Show the Running tab when an agent starts a run", off by default. On, the panel shows its Running
+  tab when an agent of the worktree you are in starts or restarts something; not while you are using the panel or a
+  thread is paused, and a closed panel stays closed. Your own runs never change the tab.
 
 ## 0.11.0 (2026-12-21)
 

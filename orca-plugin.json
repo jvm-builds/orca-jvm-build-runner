@@ -149,6 +149,13 @@
         ]
       },
       {
+        "key": "agentsShowRunning",
+        "title": "Agents: Show the Running tab when an agent starts a run",
+        "description": "When an agent in the worktree you are in starts or restarts a task, a command or a script, the panel shows its Running tab. Not while you are using the panel or a breakpoint stopped an app, and a closed panel stays closed. Your own runs never change the tab.",
+        "type": "boolean",
+        "default": false
+      },
+      {
         "key": "gradleDistribution",
         "title": "Gradle: Distribution",
         "description": "Run Gradle with the build's wrapper (gradlew), or with a local installation. Builds without a wrapper always use the local installation.",

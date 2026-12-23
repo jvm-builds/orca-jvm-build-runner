@@ -308,6 +308,9 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
   see the tools. A `claude` you type in a terminal yourself does not get them.
 - Their runs are like yours: a terminal of their own, the run options, notifications, run counts and ■. A
   small robot next to the name marks them. They run in the agent's worktree, and Orca stays where you are.
+  With **Agents: Show the Running tab when an agent starts a run** on (off by default), the panel shows its Running tab
+  when an agent of the worktree you are in starts or restarts something. It stays as it is while you are using it, or
+  while a breakpoint keeps a thread paused, and a closed panel stays closed. Your own runs never change the tab.
 - The agent gets the exit code, the time it took, the step that failed and the end of the output: 60 lines at most, and
   10 with the test counts when the run succeeded, as little of it matters then. `task_output` reads the rest.
   **Starting something waits 45 seconds at most**: a quick build ends within it, and a server, which never ends, is seen
@@ -529,6 +532,7 @@ deletes its logs after 14.
 | --- | --- | --- |
 | Agents: Let agents run tasks | Agents that Orca starts can list and run the tasks, commands and scripts of their worktree, and read the end of a run's output: see [Agent mode](#agent-mode) | on |
 | Agents: Agent that fixes a failed run | The agent that **Ask an agent to fix** starts, on a failed run of yours: Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor CLI or OpenCode | Claude Code |
+| Agents: Show the Running tab when an agent starts a run | The panel shows its Running tab when an agent of the worktree you are in starts or restarts a run; not while you are using the panel or a thread is paused, and a closed panel stays closed | off |
 | Agents: Run Gradle and Maven only through the plugin | Agents are asked to run every Gradle and Maven command through the plugin, Claude Code's shell calls to them are refused, and their runs close their terminal once they ended: see [Only through the plugin](#agent-mode) | off |
 | Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |

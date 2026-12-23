@@ -283,3 +283,21 @@ test('a change too big to be posted is asked for: once at a time, and once more 
   assert.equal(answers.length, 2)
   assert.deepEqual(store.get().runner, RUNNING)
 })
+
+test("an agent's run shows the Running tab, unless the person uses the panel or a thread is paused", () => {
+  const store = createStore(fakeBridge({}).request, () => {})
+  store.setTab('all')
+  assert.equal(store.showRunning(true), false)
+  assert.equal(store.get().tab, 'all')
+  store.setQuery('web')
+  assert.equal(store.showRunning(false), true)
+  // The search stays: only the tab changes.
+  assert.deepEqual([store.get().tab, store.get().query], ['running', 'web'])
+  assert.equal(store.showRunning(false), false)
+  store.setTab('debug')
+  store.setDebug({ stops: [{ thread: 't1' }] } as never)
+  assert.equal(store.showRunning(false), false)
+  assert.equal(store.get().tab, 'debug')
+  store.setDebug({ stops: [] } as never)
+  assert.equal(store.showRunning(false), true)
+})

@@ -330,7 +330,8 @@ const show = (tab: ViewTab): void => {
   loadOpen()
   if (tab === 'debug') void store.loadDebug()
 }
-orca.plugin.on('panel.show', ({ tab }) => show(tab))
+// An agent's run: only when the person is not using the panel, which then has the keyboard's focus.
+orca.plugin.on('panel.show', ({ tab }) => (tab === 'running' ? void store.showRunning(document.hasFocus()) : show(tab)))
 void orca.plugin.request('panel.tab').then(
   ({ tab }) => tab && show(tab),
   () => undefined

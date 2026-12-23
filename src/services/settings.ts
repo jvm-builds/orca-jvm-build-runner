@@ -33,6 +33,8 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     /** Agents run Gradle and Maven only through the plugin: it does nothing while `agents` is off. */
     agentsOnly: settings.agentsRunTasks !== false && settings.agentsOnlyThroughPlugin === true,
     debugShowTab: settings.debugShowTab !== false,
+    /** The panel shows its Running tab when an agent of the worktree the person is in starts a run. */
+    agentsShowRunning: settings.agentsShowRunning === true,
     /** The agent "Ask an agent to fix" starts. */
     fixWith: text(settings.agentsFixWith) || 'claude',
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)

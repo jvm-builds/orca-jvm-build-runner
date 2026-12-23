@@ -20,7 +20,7 @@ import type { LastRun, RunEntry, RunnerState, ScanResult } from './core/types'
 import { expandKey, type Worktree } from './core/worktrees'
 import type { LineInput } from './protocol'
 import { startAgentServer } from './services/agent-server'
-import { createAgentTools } from './services/agent-tools'
+import { type AgentJob, createAgentTools } from './services/agent-tools'
 import { createBuildLogs } from './services/build-logs'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
@@ -346,7 +346,25 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     },
     busy: (buildId: string): boolean => queue.stateOf(buildId) !== null || lists.isListing(buildId)
   }
-  const agentTools = createAgentTools(orca, { workspaces, scanner, help, runs, launch: launcher.launch, restart: launcher.restartForAgent, stop: launcher.stopForAgent, typed: launcher.typedOf, testResults: testReports.of, kept: (run) => output.get(run.id), listings: agentListings, keepsRunning: async (run) => Boolean((await hooks.find(run.key))?.keepsRunning) }, agentWaitMs === undefined ? undefined : { waitMs: agentWaitMs, progressMs: agentWaitMs / 2, quickMs: agentWaitMs / 4 })
+  /**
+   * An agent started a run: with the setting on, a panel shows its Running tab when the run is in the worktree the
+   * person is in. Not through `asked`: a panel opened later stays on its tab.
+   */
+  const showRunning = async (run: RunEntry | undefined): Promise<void> => {
+    if (!run || !(await readSettings(orca)).agentsShowRunning) return
+    if (await workspaces.isHere(run).catch(() => false)) orca.panels.post('panel.show', { tab: 'running' })
+  }
+  const launchForAgent = async (job: AgentJob) => {
+    const started = await launcher.launch(job)
+    if (!started.already) await showRunning(started.run).catch((error) => orca.log(`showing the Running tab failed: ${String(error)}`))
+    return started
+  }
+  const restartForAgent = async (run: RunEntry) => {
+    const now = await launcher.restartForAgent(run)
+    await showRunning(now).catch((error) => orca.log(`showing the Running tab failed: ${String(error)}`))
+    return now
+  }
+  const agentTools = createAgentTools(orca, { workspaces, scanner, help, runs, launch: launchForAgent, restart: restartForAgent, stop: launcher.stopForAgent, typed: launcher.typedOf, testResults: testReports.of, kept: (run) => output.get(run.id), listings: agentListings, keepsRunning: async (run) => Boolean((await hooks.find(run.key))?.keepsRunning) }, agentWaitMs === undefined ? undefined : { waitMs: agentWaitMs, progressMs: agentWaitMs / 2, quickMs: agentWaitMs / 4 })
   const agents = startAgentServer(cacheDir(), agentTools, (message) => orca.log(message))
 
   // Claude Code waits for this answer: a Gradle or Maven call the plugin could run is refused, with the call to make instead.

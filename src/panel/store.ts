@@ -283,6 +283,16 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     setTab: (tab: ViewTab) => patch({ tab }),
     /** Shows a whole tab, whatever was searched before. */
     show: (tab: ViewTab) => patch({ tab, query: '' }),
+    /**
+     * The Running tab, for a run an agent started: not while the person uses the panel (`using`: it has the keyboard's
+     * focus), nor while the Debug tab shows a paused thread. Says whether it did.
+     */
+    showRunning: (using: boolean): boolean => {
+      const { tab, debug } = state
+      if (using || tab === 'running' || (tab === 'debug' && (debug?.stops.length ?? 0) > 0)) return false
+      patch({ tab: 'running' })
+      return true
+    },
     viewRequest,
     /** Asks how long builds took. It is an extra: a failure only leaves it out. */
     loadTimes: async (): Promise<void> => {

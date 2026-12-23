@@ -98,8 +98,11 @@ declare module 'orca' {
     'code.edit': { input: FileInput & { line: number }; output: { ok: true } }
   }
   interface PluginPanelEvents {
-    /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */
-    'panel.show': { tab: 'frequent' | 'debug' }
+    /**
+     * The status bar item was clicked: a panel that is already loaded shows the Frequent tab. 'running': an agent of the
+     * focused worktree started a run; the panel only shows it when the person is not using it.
+     */
+    'panel.show': { tab: 'frequent' | 'debug' | 'running' }
     /** Posted to every open panel after any change to runs, pins or usage. Null when it is too big for a post: the panel then asks for it. */
     'runner.changed': RunnerState | null
     /** Posted when the app stops, loads the class of a breakpoint or ends. Null as above. */
