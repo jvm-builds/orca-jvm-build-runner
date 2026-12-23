@@ -2,26 +2,25 @@
 // What must survive a restart (runs, usage counts, pins, saved commands) lives in orca.storage.
 import { tmpdir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { taskWords, type BuildDef } from './core/build'
-import { buildCommand, listCommand } from './core/build-command'
+import type { BuildDef } from './core/build'
+import { listCommand } from './core/build-command'
 import { startOfDays, sumBuildTimes } from './core/build-times'
-import { savedId, savedScript, shortLine, stepsOf } from './core/command-line'
-import { listenArgument, type DebugState } from './core/debug'
+import { savedId, savedScript } from './core/command-line'
+import type { DebugState } from './core/debug'
 import type { DebugMove } from './core/debug-keys'
-import { trimForPanel } from './core/filter'
-import { cleanScript, hookCommands, scriptCommand, scriptHooks, stopsGently, terminalLine, type Hooks } from './core/hooks'
-import { runSetup, type RunSetup } from './core/run-options'
+import { postOf, trimForPanel } from './core/filter'
+import { cleanScript, scriptHooks, stopsGently } from './core/hooks'
 import { isFinished, nameOf, noticesOf, outcomeOf } from './core/run-status'
 import { scriptKey } from './core/runner-state'
 import { scriptsRoot } from './core/scripts'
-import { buildSections, ownerOf } from './core/sections'
+import { buildSections } from './core/sections'
 import { statusItem } from './core/status-item'
 import { isDirectory, isWindows, quietIn } from './core/tool-run'
-import type { LastRun, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
+import type { LastRun, RunEntry, RunnerState, ScanResult } from './core/types'
 import { expandKey, type Worktree } from './core/worktrees'
 import type { LineInput } from './protocol'
 import { startAgentServer } from './services/agent-server'
-import { createAgentTools, type AgentJob } from './services/agent-tools'
+import { createAgentTools } from './services/agent-tools'
 import { createBuildLogs } from './services/build-logs'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
@@ -29,15 +28,15 @@ import { createCommandHelp } from './services/command-help'
 import { commandsOf, createCommands } from './services/commands'
 import { createExitFiles } from './services/exit-files'
 import { createFavorites } from './services/favorites'
-import { createInitScript } from './services/gradle-init'
 import { createHooks } from './services/hooks'
 import { createDebugger } from './services/debugger'
 import { createJavaFiles } from './services/java-files'
+import { createLauncher } from './services/launcher'
 import { createListingQueue } from './services/listing-queue'
 import { createManualBuilds } from './services/manual-builds'
 import { createCodeOpener, createFileOpener, createPanelOpener } from './services/orca-cli'
 import { createRuns, isRun } from './services/runs'
-import { testResultsOf } from './services/test-reports'
+import { createTestReports } from './services/test-reports'
 import { createKeptOutput, KEPT_LINES } from './services/kept-output'
 import { countsOf } from './core/test-results'
 import { fixPrompt, LINES_READ, ownOutput } from './core/run-report'
@@ -54,15 +53,6 @@ const CLICK_MS = 20_000
 
 /** Build files must be still for this long before Gradle is asked about them without a click. */
 const SETTLE_MS = 5000
-
-/** How long ■ waits for the after command of a task it stopped with Ctrl+C, before it closes the terminal anyway. */
-const AFTER_STOP_MS = 30_000
-
-/** How often it looks whether that one ended. */
-const STOP_CHECK_MS = 250
-
-/** What to start: a run without what only starting it gives. */
-type Job = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 'finishedAt' | 'exitCode' | 'step' | 'hooks' | 'hook' | 'skipped' | 'begunAt' | 'afterAt' | 'afterCode' | 'tests' | 'closed'>
 
 /** Whether a folder was deleted. A copy of the project in the temp folder, as agents make, was no worktree. */
 const isGone = (dir: string): boolean =>
@@ -130,7 +120,8 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     lists,
     listingOf: (id) => queue.stateOf(id) ?? (lists.isListing(id) ? 'loading' : null),
     savedCommands,
-    manualBuilds: manual.read
+    manualBuilds: manual.read,
+    changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
 
   const notify = async (moved: { was: RunEntry; now: RunEntry }[]): Promise<void> => {
@@ -156,14 +147,6 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title: `🐞 ${nameOf(run)}`, body: `Nothing to debug: ${why}` })
   }
 
-  /** Runs whose terminal is being opened: they are not listed yet, and their debugger listens already. */
-  const opening = new Set<string>()
-
-  /** The debugger stops listening for runs that are gone, such as one whose terminal was closed. */
-  const forgetListeners = (list: readonly RunEntry[]): void => {
-    for (const id of debug.listening()) if (!opening.has(id) && !list.some((run) => run.id === id && !isFinished(run))) debug.unlisten(id)
-  }
-
   /** What agents' runs printed, once the plugin closed their terminal. */
   const output = createKeptOutput()
 
@@ -181,6 +164,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     await publish()
   }
 
+  const testReports = createTestReports()
   const runs = createRuns(orca, exits, {
     finished: (ended) => {
       for (const run of ended) void debugEnded(run).catch((error) => orca.log(`ending the debugger of ${nameOf(run)} failed: ${String(error)}`))
@@ -192,7 +176,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     moved: (moved) => void notify(moved).catch((error) => orca.log(`notification failed: ${String(error)}`)),
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   }, (run) => {
-    const results = testResultsOf(run)
+    const results = testReports.of(run)
     return results && countsOf(results)
   })
   close = async () => {
@@ -210,7 +194,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     const { pins, usage } = await favorites.read()
     const saved = await savedCommands()
     const list = await runs.list()
-    forgetListeners(list)
+    launcher.forgetListeners(list)
     const hooked = await hooks.list()
     const sections = buildSections({
       worktrees: all, current, runs: list, pins, usage, limit: settings.frequentLimit, nodesOf: ({ path }) => scanner.nodesOf(path, settings, saved)
@@ -238,7 +222,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   const publish = async (): Promise<RunnerState> => {
     updateStatus()
     const state = await readState()
-    orca.panels.post('runner.changed', state)
+    orca.panels.post('runner.changed', postOf(state))
     return state
   }
 
@@ -246,7 +230,8 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   // again even when the panel stays closed.
   void runs
     .refresh()
-    .then(() => listenAgain())
+    .then(() => launcher.listenAgain())
+    .then(() => debug.forgetWorktrees())
     .then(publish)
     .catch((error) => orca.log(`reading the runs failed: ${String(error)}`))
   runs.watch()
@@ -259,176 +244,29 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     void publish().catch((error) => orca.log(`applying the settings failed: ${String(error)}`))
   })
 
-  /**
-   * The command line of a run, with the build and the settings of now: a restart follows a changed setting.
-   * With a `stepFile`, a command of several steps saves there how many are done.
-   */
-  const commandFor = ({ target, script, line }: Job, settings: Settings, stepFile?: string, options: readonly string[] = []): string => {
-    const root = scriptsRoot(target.buildId)
-    if (root !== null) return scriptCommand(line ?? '', root, settings.shell)
-    const build = scanner.build(target.buildId)
-    const steps = line ? stepsOf(line) : [taskWords(build, target.module, script, settings.alsoMake)]
-    return buildCommand(build.dir, programFor(build, settings), steps, settings.shell, [...settings[build.tool].args, ...options], stepFile)
+  const tellDebug = async (): Promise<DebugState> => {
+    const state = await debug.state()
+    orca.panels.post('debug.changed', postOf(state))
+    orca.panels.post('code.changed', null)
+    return state
   }
-
-  const initScript = createInitScript()
-
-  /**
-   * What each run of this start of the worker typed, options included, so that an agent gets the output without the
-   * values of the options. Never saved: after a restart, it is made again with the options of now.
-   */
-  const typedCommands = new Map<string, string>()
-  const typedOf = async (run: RunEntry): Promise<string> => {
-    const known = typedCommands.get(run.id)
-    if (known) return known
-    try {
-      return commandFor(run, await readSettings(orca), undefined, setupOf(run, await hooks.find(run.key)).args)
-    } catch {
-      return run.command
-    }
-  }
-
-  /**
-   * What the options of a row give its run: variables for its terminal, and words for each step of its tool. In debug,
-   * the JVM options tell each JVM to connect to the debugger, the way every other JVM option goes.
-   */
-  const setupOf = (job: Job, hooks: Hooks | undefined): RunSetup => {
-    const build = scriptsRoot(job.target.buildId) === null ? scanner.build(job.target.buildId) : null
-    const options = job.debug ? { ...hooks, jvm: [hooks?.jvm, listenArgument(job.debug)].filter(Boolean).join(' ') } : hooks
-    return runSetup(options, job.tool, { initScript, ...(build?.tool === 'maven' ? { maven: build.jvm } : {}) })
-  }
-
-  /** The name of a run's apps in the Debug tab: a task of the whole build says which build, as its terminal does. */
-  const debugName = (run: Job): string => (run.target.module ? nameOf(run) : `${nameOf(run)} · ${run.projectName}`)
-
-  /** In debug, the debugger listens for the JVMs of the run before it starts: on the port it had, when that is free. */
-  const listenFor = async (id: string, job: Job): Promise<Job> => {
-    if (job.debug === undefined) return job
-    const worktree = ownerOf(job, await workspaces.all())
-    if (!worktree) throw new Error('Debugging needs the worktree of the task: open it in Orca first.')
-    return { ...job, debug: await debug.listen(id, debugName(job), worktree, job.debug) }
-  }
-
-  /** The folder hooks run in: the worktree's. */
-  const rootOf = async (job: Job): Promise<string> =>
-    scriptsRoot(job.target.buildId) ?? ownerOf(job, await workspaces.all())?.path ?? scanner.rootOf(job.target.buildId) ?? scanner.build(job.target.buildId).dir
-
-  /**
-   * Opens a terminal running the task with its hooks of now, follows the run and counts it. Orca only goes there when it
-   * is in the focused worktree, and never with `quiet`.
-   */
-  const start = async (asked: Job, quiet = false): Promise<void> => {
-    const settings = await readSettings(orca)
-    const around = await hooks.find(asked.key)
-    const id = exits.create()
-    opening.add(id)
-    try {
-      await startIn(id, asked, settings, around, quiet)
-    } finally {
-      opening.delete(id)
-    }
-  }
-
-  const startIn = async (id: string, asked: Job, settings: Settings, around: Hooks | undefined, quiet: boolean): Promise<void> => {
-    const job = await listenFor(id, asked)
-    const setup = setupOf(job, around)
-    const line = terminalLine(commandFor(job, settings, exits.stepPath(id), setup.args), {
-      exitFile: exits.path(id), stepFile: exits.stepPath(id), root: await rootOf(job), shell: settings.shell, env: setup.env, ...(around ? { hooks: around } : {})
-    })
-    const { terminalId } = await orca.host
-      .call('terminal.create', {
-        workspaceId: job.workspaceId,
-        title: `${job.title ?? (job.line ? shortLine(job.line, job.tool) : job.script)} · ${job.projectName}`,
-        command: line
-      })
-      .catch((error) => {
-        debug.unlisten(id)
-        throw error
-      })
-    const now = Date.now()
-    typedCommands.set(id, commandFor(job, settings, undefined, setup.args))
-    // Without the options: what a run keeps is shown to agents, and values may be secrets.
-    const commands = hookCommands(around)
-    await runs.add({ ...job, id, terminalId, command: commandFor(job, settings), startedAt: now, ...(commands ? { hooks: commands } : {}) })
-    // A command typed to run once is not remembered.
-    if (!job.line || savedId(job.script)) await favorites.count(job.key, now)
-    if (!quiet && (await workspaces.isHere(job).catch(() => true))) await focusQuietly(orca, terminalId)
-  }
-
-  /**
-   * The job as it can start now: with its saved command as it is today; one deleted since it was started stays as it
-   * was. Throws when the build is gone, which must be known before an earlier run is ended.
-   */
-  const upToDate = async (job: Job): Promise<Job> => {
-    const root = scriptsRoot(job.target.buildId)
-    if (root === null) scanner.build(job.target.buildId)
-    else if (!isDirectory(root)) throw new Error(`The folder ${root} is gone.`)
-    const id = savedId(job.script)
-    const saved = id && (await commands.list()).find((one) => one.id === id)
-    if (saved) return { ...job, title: saved.name, line: saved.line }
-    if (id && !job.line) throw new Error('This command was deleted.')
-    return job
-  }
-
-  /** After a restart of the worker, the debugger listens again for the runs in debug, on their port: a JVM may still come. */
-  const listenAgain = async (): Promise<void> => {
-    const worktrees = await workspaces.all().catch(() => [] as Worktree[])
-    for (const run of await runs.list()) {
-      const worktree = ownerOf(run, worktrees)
-      if (!run.debug || isFinished(run) || !worktree) continue
-      const port = await debug.listen(run.id, debugName(run), worktree, run.debug).catch(() => null)
-      if (port !== run.debug) debug.unlisten(run.id)
-    }
-  }
-
-  /** Tasks being started or restarted: opening a terminal takes up to a second, and a double click must not open two. */
-  const starting = new Set<string>()
-
-  const once = async (key: string, task: () => Promise<void>): Promise<RunnerState> => {
-    if (!starting.has(key)) {
-      starting.add(key)
-      try {
-        await task()
-      } finally {
-        starting.delete(key)
-      }
-    }
-    return publish()
-  }
-
-  /** Runs it, unless it runs already: answers with that run then. */
-  const startUnlessRunning = async (job: Job, quiet = false): Promise<RunEntry | undefined> => {
-    await runs.refresh()
-    const previous = await runs.find(job.key)
-    if (previous && !isFinished(previous)) return previous
-    // Finished: run it again in a fresh terminal, replacing the old one.
-    if (previous) await closeTerminal(orca, previous)
-    await start(job, quiet)
-    return undefined
-  }
-
-  /** Runs it, or goes to its terminal when it runs already. */
-  const run = (job: Job): Promise<RunnerState> =>
-    once(job.key, async () => {
-      const running = await startUnlessRunning(job)
-      if (running) await focusQuietly(orca, running.terminalId)
-    })
-
-  const jobOf = ({ workspaceId, projectPath, projectName, tool, target }: RunInput, script: string): Job => ({
-    key: scriptKey(projectPath, script), workspaceId, projectPath, projectName, script, tool, target
+  const debug = createDebugger(orca, {
+    workspaces,
+    files: createJavaFiles(),
+    openFile,
+    openCode,
+    notify: async (title, body) => {
+      if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title, body })
+    },
+    stopped: async () => {
+      if (!(await readSettings(orca)).debugShowTab) return
+      showTab('debug')
+      await openPanel()
+    },
+    changed: () => void tellDebug().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
 
-  /** Runs what an agent asked for. The person stays where they are. */
-  const launch = async ({ input, line }: AgentJob): Promise<{ run: RunEntry | undefined; already: boolean }> => {
-    const job: Job = { ...jobOf(input, input.script), agent: true }
-    const ready = line ? { ...job, line } : await upToDate(job)
-    // Being started by a click right now counts as running.
-    let already = true
-    await once(ready.key, async () => {
-      already = (await startUnlessRunning(ready, true)) !== undefined
-    })
-    return { run: await runs.find(ready.key), already }
-  }
+  const launcher = createLauncher(orca, { workspaces, scanner, runs, exits, hooks, commands, favorites, debug, publish })
 
   /** The tab a panel that opens now shows: the one asked for last, when it was asked for less than CLICK_MS ago. */
   let asked: { tab: 'frequent' | 'debug'; at: number } | null = null
@@ -473,103 +311,22 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     if (!script) return publish()
     // A script's JVMs are not started by Gradle or Maven: nothing can give them the option.
     if (inDebug && input.tool === 'shell') throw new Error('A script cannot be started in debug: give its java the option that New connection shows, in the Debug tab.')
-    const job = await upToDate(jobOf(input, script))
-    return run(inDebug ? { ...job, debug: 0 } : job)
+    const job = await launcher.upToDate(launcher.jobOf(input, script))
+    return launcher.run(inDebug ? { ...job, debug: 0 } : job)
   })
-
-  /** Ends a run and closes its terminal. Throws, with the run still listed, when Orca leaves it open. */
-  const end = async (run: RunEntry): Promise<void> => {
-    // Out of the list first: what the dying command saves must not be reported.
-    await runs.remove(run.key)
-    if (await closeTerminal(orca, run)) return
-    await runs.add(run)
-    throw new Error(`Orca did not let the plugin close the terminal of ${nameOf(run)}. Go to that terminal to stop it.`)
-  }
-
-  /** Runs being stopped with Ctrl+C, until their terminal is closed: a second Ctrl+C would stop their after command too. */
-  const stopping = new Map<string, Promise<void>>()
-
-  /** Types Ctrl+C, then closes the terminal once the after command ended, or after AFTER_STOP_MS. */
-  const stopGently = async (run: RunEntry): Promise<void> => {
-    // Already in its after command: Ctrl+C would only stop that.
-    if (run.hook !== 'after') {
-      const { accepted } = await orca.host.call('terminal.sendText', { terminalId: run.terminalId, text: '\x03' }).catch(() => ({ accepted: false }))
-      if (!accepted) return end(run)
-    }
-    for (const until = Date.now() + AFTER_STOP_MS; Date.now() < until; ) {
-      await new Promise((resolve) => setTimeout(resolve, STOP_CHECK_MS))
-      await runs.refresh()
-      const now = await runs.find(run.key)
-      // Its terminal was closed by hand meanwhile.
-      if (now?.id !== run.id) return
-      if (isFinished(now)) break
-    }
-    const now = await runs.find(run.key)
-    if (now?.id === run.id) await end(now)
-  }
-
-  /** Ends a run. One whose after command runs every time is stopped with Ctrl+C first, so that the command runs. */
-  const halt = (run: RunEntry): Promise<void> => {
-    if (isFinished(run) || !stopsGently(run.hooks)) return end(run)
-    const going = stopping.get(run.id)
-    if (going) return going
-    const stopped = stopGently(run).finally(() => stopping.delete(run.id))
-    stopping.set(run.id, stopped)
-    return stopped
-  }
 
   orca.panels.handle('script.stop', async ({ key }) => {
     const run = await runs.find(key)
     if (run && stopsGently(run.hooks) && !isFinished(run)) {
       // Its row shows the after command meanwhile.
-      void halt(run)
+      void launcher.stop(run)
         .catch((error) => orca.log(`stopping ${nameOf(run)} failed: ${String(error)}`))
         .finally(() => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`)))
-    } else if (run) await end(run)
+    } else if (run) await launcher.stop(run)
     return publish()
   })
 
-  /** Ends a run and starts it again, with its command as it is now. Whose run it is does not change. */
-  const restart = async (run: RunEntry, quiet = false): Promise<void> => {
-    const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, step: _step, hooks: _hooks, hook: _hook, skipped: _skipped, begunAt: _begunAt, afterAt: _afterAt, afterCode: _afterCode, tests: _tests, closed: _closed, ...before } = run
-    const job = await upToDate(before)
-    await halt(run)
-    // Its port is free again for the run that takes its place.
-    debug.unlisten(run.id)
-    await start(job, quiet)
-  }
-
-  orca.panels.handle('script.restart', ({ key }) =>
-    once(key, async () => {
-      const run = await runs.find(key)
-      if (!run) return
-      // Now the person started it.
-      const { agent: _agent, ...own } = run
-      await restart(own)
-    })
-  )
-
-  /** Restarts a run for an agent, and tells the person when it was theirs. Undefined when it is being started already. */
-  const restartForAgent = async (run: RunEntry): Promise<RunEntry | undefined> => {
-    let done = false
-    await once(run.key, async () => {
-      // One that ended is started anew, as run_task does: it is the agent's then.
-      await restart(isFinished(run) ? { ...run, agent: true } : run, true)
-      done = true
-    })
-    if (!done) return undefined
-    if (!run.agent && !isFinished(run) && (await readSettings(orca)).notify !== 'never') {
-      await orca.host
-        .call('notifications.show', { title: `🔄 ${nameOf(run)}`, body: 'An agent restarted it' })
-        .catch((error) => orca.log(`notification for ${nameOf(run)} failed: ${String(error)}`))
-    }
-    return runs.find(run.key)
-  }
-
-  const stopForAgent = async (run: RunEntry): Promise<void> => {
-    await halt(run)
-    await publish()
-  }
+  orca.panels.handle('script.restart', ({ key }) => launcher.restart(key))
 
   // An agent's question lists a Gradle build as seeing it open in the panel does, and at once: it waits for the answer.
   const agentListings = {
@@ -589,7 +346,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     },
     busy: (buildId: string): boolean => queue.stateOf(buildId) !== null || lists.isListing(buildId)
   }
-  const agentTools = createAgentTools(orca, { workspaces, scanner, help, runs, launch, restart: restartForAgent, stop: stopForAgent, typed: typedOf, kept: (run) => output.get(run.id), listings: agentListings, keepsRunning: async (run) => Boolean((await hooks.find(run.key))?.keepsRunning) }, agentWaitMs === undefined ? undefined : { waitMs: agentWaitMs, progressMs: agentWaitMs / 2, quickMs: agentWaitMs / 4 })
+  const agentTools = createAgentTools(orca, { workspaces, scanner, help, runs, launch: launcher.launch, restart: launcher.restartForAgent, stop: launcher.stopForAgent, typed: launcher.typedOf, testResults: testReports.of, kept: (run) => output.get(run.id), listings: agentListings, keepsRunning: async (run) => Boolean((await hooks.find(run.key))?.keepsRunning) }, agentWaitMs === undefined ? undefined : { waitMs: agentWaitMs, progressMs: agentWaitMs / 2, quickMs: agentWaitMs / 4 })
   const agents = startAgentServer(cacheDir(), agentTools, (message) => orca.log(message))
 
   // Claude Code waits for this answer: a Gradle or Maven call the plugin could run is refused, with the call to make instead.
@@ -598,28 +355,6 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     if (!workspaceId || (tool !== 'Bash' && tool !== 'PowerShell') || typeof command !== 'string') return
     const reason = await agentTools.insteadOf(workspaceId, command)
     return reason ? { deny: reason } : undefined
-  })
-
-  const tellDebug = async (): Promise<DebugState> => {
-    const state = await debug.state()
-    orca.panels.post('debug.changed', state)
-    orca.panels.post('code.changed', null)
-    return state
-  }
-  const debug = createDebugger(orca, {
-    workspaces,
-    files: createJavaFiles(),
-    openFile,
-    openCode,
-    notify: async (title, body) => {
-      if ((await readSettings(orca)).notify !== 'never') await orca.host.call('notifications.show', { title, body })
-    },
-    stopped: async () => {
-      if (!(await readSettings(orca)).debugShowTab) return
-      showTab('debug')
-      await openPanel()
-    },
-    changed: () => void tellDebug().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
 
   /** Does it, then answers with the state. Panels in other windows are told too. */
@@ -687,13 +422,13 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
     let printed = ''
     try {
       const lines = run.closed ? output.get(run.id) : (await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: LINES_READ })).lines
-      printed = lines ? ownOutput(lines, { id: run.id, command: await typedOf(run) }) : ''
+      printed = (lines && ownOutput(lines, await launcher.typedOf(run))) ?? ''
     } catch {
       // The prompt says so.
     }
     const { fixWith } = await readSettings(orca)
     try {
-      const { terminalId } = await orca.host.call('agent.launch', { workspaceId: run.workspaceId, agent: fixWith, prompt: fixPrompt(run, printed, testResultsOf(run)) })
+      const { terminalId } = await orca.host.call('agent.launch', { workspaceId: run.workspaceId, agent: fixWith, prompt: fixPrompt(run, printed, testReports.of(run)) })
       await focusQuietly(orca, terminalId)
     } catch (error) {
       orca.log(`starting ${fixWith} failed: ${String(error)}`)
@@ -797,7 +532,7 @@ export const activateWith = (openPanel: () => Promise<void>, agentWaitMs?: numbe
   orca.panels.handle('command.run', async ({ workspaceId, ...typed }) => {
     const line = await readyLine(typed)
     const { id, name, tool } = scanner.build(typed.buildId)
-    return run({ ...jobOf({ workspaceId, projectPath: id, projectName: name, tool, script: line, target: { buildId: id, module: '' } }, line), line })
+    return launcher.run({ ...launcher.jobOf({ workspaceId, projectPath: id, projectName: name, tool, script: line, target: { buildId: id, module: '' } }, line), line })
   })
 
   orca.panels.handle('command.save', async ({ id, name, ...typed }) => {

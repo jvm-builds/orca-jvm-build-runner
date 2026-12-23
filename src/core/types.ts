@@ -142,6 +142,8 @@ export type RunEntry = ScriptRef & {
   tests?: TestCounts
   /** The plugin closed its terminal once it ended, as an agent's run does: it stays listed until dismissed or run again. */
   closed?: true
+  /** It started with run options: the line typed in its terminal holds their values, which agents never read. */
+  withOptions?: true
 }
 
 /** The newest finished run; `seen` once the person clicked the status bar item that shows it. */

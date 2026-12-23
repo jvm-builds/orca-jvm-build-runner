@@ -7,6 +7,7 @@ import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
 import { createBreakpointBox, createConnectionBox } from './debug-box'
 import { createHooksBox } from './hooks-box'
+import { findFocus, focusName } from './focus'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
 import { paletteOf } from './palette'
@@ -51,9 +52,31 @@ const putBack = ({ name, offset }: { name: string; offset: number }): void => {
   }
 }
 
+/** What has the keyboard's focus in a box, and what is around it: see focus.ts. */
+const focusedIn = (box: HTMLElement): string[] => {
+  const names: string[] = []
+  const active = document.activeElement
+  if (active === box || !box.contains(active)) return names
+  for (let el = active; el && el !== box; el = el.parentElement) if (el instanceof HTMLElement && el.dataset.action) names.push(focusName(el.dataset))
+  return names
+}
+
+/** Fills a box, unless it shows that already, and gives the focus back to what had it. `refill` puts back what is not in the HTML. */
+const shownIn = new Map<HTMLElement, string>()
+const fill = (box: HTMLElement, html: string, refill: () => void = () => undefined): void => {
+  if (shownIn.get(box) === html) return
+  shownIn.set(box, html)
+  const names = focusedIn(box)
+  box.innerHTML = html
+  refill()
+  // The editors keep their own.
+  if (names.length === 0 || box.contains(document.activeElement)) return
+  findFocus(names, [...box.querySelectorAll<HTMLElement>('[data-action]')], (el) => focusName(el.dataset))?.focus({ preventScroll: true })
+}
+
 const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
-  tabs.innerHTML = renderTabs(state)
+  fill(tabs, renderTabs(state))
   const tools = groupTools(state)
   groupButtons.forEach((button, i) => {
     button.hidden = tools.hidden
@@ -69,12 +92,13 @@ const paint = (state: PanelState): void => {
   const shown = JSON.stringify([state.tab, state.query, state.scan?.workspace?.id])
   const anchor = shown === painted ? topRow() : null
   painted = shown
-  list.innerHTML = renderBody(state)
-  if (anchor) putBack(anchor)
-  editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
-  hooksBox.restore(list.querySelector('[data-hooks]'), hooksFocus.focused, hooksFocus.selection)
-  breakpointBox.restore(list.querySelector('[data-breakpoint]'))
-  connectionBox.restore(list.querySelector('[data-connection]'))
+  fill(list, renderBody(state), () => {
+    if (anchor) putBack(anchor)
+    editorBox.restore(list.querySelector('[data-editor]'), focused, selection)
+    hooksBox.restore(list.querySelector('[data-hooks]'), hooksFocus.focused, hooksFocus.selection)
+    breakpointBox.restore(list.querySelector('[data-breakpoint]'))
+    connectionBox.restore(list.querySelector('[data-connection]'))
+  })
   keepTime()
 }
 
@@ -290,12 +314,13 @@ const refreshSoon = (delay = 150): void => {
 }
 
 const endedIn = (runner: RunnerState): string => runner.runs.filter((run) => run.finishedAt !== undefined).map((run) => run.id).join()
-orca.plugin.on('runner.changed', (runner) => {
+orca.plugin.on('runner.changed', async (runner) => {
   const before = endedIn(store.get().runner)
-  store.setRunner(runner)
-  if (endedIn(runner) !== before) readTimes()
+  if (runner) store.setRunner(runner)
+  else await store.loadRunner()
+  if (endedIn(store.get().runner) !== before) readTimes()
 })
-orca.plugin.on('debug.changed', (debug) => store.setDebug(debug))
+orca.plugin.on('debug.changed', (debug) => (debug ? store.setDebug(debug) : void store.loadDebug()))
 // A click on the status bar item, or a breakpoint that stopped: it reaches a loaded panel as an event, and one it opens
 // through its question.
 const show = (tab: ViewTab): void => {

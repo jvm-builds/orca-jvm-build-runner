@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { MAX_MODULE_ROWS, filterProjects, trimForPanel } from './filter'
+import { MAX_ANSWER_BYTES, MAX_MODULE_ROWS, filterProjects, postOf, trimForPanel } from './filter'
 import type { ScriptProject } from './types'
 
 const task = (name: string, group = 'build') => ({ name, command: `gradlew ${name}`, group })
@@ -33,4 +33,21 @@ test('stops at MAX_MODULE_ROWS and says so', () => {
   const { projects, truncated } = trimForPanel(many, { query: 'task' })
   assert.equal(truncated, true)
   assert.equal(projects.reduce((n, p) => n + p.scripts.length, 0), MAX_MODULE_ROWS)
+})
+
+test('an answer stays under what Orca takes, whatever its rows hold, build-wide ones too', () => {
+  const long = (count: number) => Array.from({ length: count }, (_, i) => `tâche${i}${'é'.repeat(300)}`)
+  const many = [{ ...wide, scripts: long(400).map((name) => task(name)) }, module('orders', long(2000)), module('lib', ['build'])]
+  const { projects, truncated } = trimForPanel(many, { open: ['gradle:/b|:orders'] })
+  const bytes = new TextEncoder().encode(JSON.stringify(projects)).length
+  assert.equal(truncated, true)
+  assert.ok(bytes <= MAX_ANSWER_BYTES && bytes > MAX_ANSWER_BYTES * 0.9, String(bytes))
+  assert.deepEqual(projects.map((p) => p.taskCount), [undefined, 2000, 1])
+  const huge = trimForPanel([{ ...wide, scripts: long(5000).map((name) => task(name)) }], {})
+  assert.ok(huge.truncated && huge.projects[0].scripts.length < 5000)
+})
+
+test('a state too big for a post is asked for instead', () => {
+  assert.deepEqual(postOf({ a: 1 }), { a: 1 })
+  assert.equal(postOf({ a: 'é'.repeat(110 * 1024) }), null)
 })

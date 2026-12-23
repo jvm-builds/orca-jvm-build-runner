@@ -265,8 +265,9 @@ app (`bootRun`, `run`, `spring-boot:run`) and its tests alike. A command of seve
   anything runs: the before and after commands see them too. They work with any tool and task, and `JAVA_HOME` there
   changes the Java the run uses.
 - **Gradle**: JVM options and program arguments go through an init script of the plugin (`-I`), which adds them to every
-  task that starts a JVM, as IntelliJ does, without a change to the build files. Arguments go to `JavaExec` tasks only, such
-  as `bootRun` and `run`: tests have none.
+  task that starts a JVM, as IntelliJ does, without a change to the build files. They come after what the build files
+  set, so yours count when both say something, such as `-Xmx`. Arguments go to `JavaExec` tasks only, such as `bootRun`
+  and `run`: tests have none.
 - **Maven**: JVM options go to `spring-boot:run` as `-Dspring-boot.run.jvmArguments`, and to the tests as `-DargLine`,
   after what the poms already give `argLine`, which `-DargLine` would replace. Program arguments go as
   `-Dspring-boot.run.arguments` and `-Dexec.args`.
@@ -277,9 +278,12 @@ app (`bootRun`, `run`, `spring-boot:run`) and its tests alike. A command of seve
 - A plugin configured in a pom with arguments of its own (`<arguments>`) keeps them: Maven gives the pom's precedence.
   The same goes for `exec:java`, which runs in Maven's own JVM: JVM options do not reach it.
 - **Scripts** have environment variables and Spring profiles only: they set them in the script's terminal.
-- The values are typed into the run's terminal, where they show, and kept with the run options. They show in tooltips and
-  in the editor. Agents see neither the options nor the values: what they read of a run's output starts after the line
-  the plugin typed.
+- The values are typed into the run's terminal, where they show, and kept with the run options. They show in tooltips
+  and in the editor. Agents see neither the options nor the values: what they read of a run's output starts after the
+  line the plugin typed. When the plugin cannot tell where that line ends, such as after a restart of Orca and a change
+  of the options, they get no output of that run.
+- **In PowerShell**, a value cannot have both a double quote and one of `& | < > ^`: Windows cannot pass it on to
+  `gradlew.bat` or `mvnw.cmd`, so the task does not start, and says so.
 - The options of Gradle's or Maven's own JVM (`org.gradle.jvmargs`, `MAVEN_OPTS`) are no app options: they stay in
   **Extra arguments**, or the environment.
 
@@ -312,7 +316,10 @@ The agents that Orca starts can run what the panel runs, from their chat. There 
   a minute, so `task_status` answers them after 45 seconds too, and they can ask again.
   **What keeps running until it is stopped is not waited for**: a row you ticked **Keeps running** in its
   [run options](#run-options), or one the agent starts with `background`, such as a server it knows. The answer comes
-  after 5 seconds, once it started, and `task_status` answers at once for it.
+  after 5 seconds, once it started, and `task_status` answers at once for a row you ticked.
+  **Ask an agent to run a build in the background**, such as "run the tests in the background", and it does not wait
+  for it either: it gets its answer once the build started and goes on, and `task_status` waits for the end when it
+  needs the result, before it says that something works. An agent does this only when you ask for it.
 - **When a run fails, the agent reads what went wrong first**: the failed tests, at most 20, each with its message and the
   lines of its stack in your code; the compile errors, as `file:line: message`; Gradle's *What went wrong* or Maven's
   `[ERROR]` lines. Then the last 30 lines. It is asked to tell you what failed, to propose a fix, and to change code
@@ -375,9 +382,10 @@ command of yours. Then add breakpoints as in step 3 below, before or while it ru
   without the debugger.
 - A task that succeeds without starting a JVM of its own, such as `build`, says so: a notification, and a line in the Debug
   tab.
-- The option goes where [run options](#run-options) put JVM options: Gradle's init script, or Maven's `-DargLine` and
-  `-Dspring-boot.run.jvmArguments`. When the poms do not let those through, it goes through `JAVA_TOOL_OPTIONS`: Maven's own
-  JVM then connects too, and shows as one more app. Only then does `exec:java`, which runs in Maven's JVM, stop.
+- The option goes where [run options](#run-options) put JVM options, after those of the build: Gradle's init script, or
+  Maven's `-DargLine` and `-Dspring-boot.run.jvmArguments`. When the poms do not let those through, it goes through
+  `JAVA_TOOL_OPTIONS`: Maven's own JVM then connects too, and shows as one more app. Only then does `exec:java`, which
+  runs in Maven's JVM, stop.
 - A JVM that starts while nothing listens, such as one of a task started before Orca closed, ends at once: Java prints
   `connect failed`. Once Orca is back, the debugger listens again on the run's port.
 - **Scripts** cannot start in debug: Gradle or Maven do not start their JVMs. Give their `java` the option that
@@ -444,9 +452,10 @@ both plugins when two of them have the same one: give them one under **Plugins**
   stays on or off as it was. What is paused stays paused. It is forgotten when Orca closes. The bin removes them all, on a second
   click.
 - Connections are shared by the worktrees of a project. Breakpoints belong to one worktree, as a line is another one on
-  another branch. An app stays with the worktree it was connected from. When you are in another one that has breakpoints, and no
-  app is connected from there, the tab says that those do not stop, and **Use … instead** moves every connected app there without a
-  new connection. If that worktree is of another project, the connections are saved in that project too.
+  another branch, and are forgotten once the worktree is deleted. An app stays with the worktree it was connected from.
+  When you are in another one that has breakpoints, and no app is connected from there, the tab says that those do not
+  stop, and **Use … instead** moves every connected app there without a new connection. If that worktree is of another
+  project, the connections are saved in that project too.
 - **Connect from the worktree the app was started or deployed from.** Otherwise its lines are those of other code. The tab says so
   when the file does not have the variables of the running class; a smaller difference goes unnoticed.
 - When you look at another worktree, a stop only sends a notification: Orca does not move you, and the panel stays as it
@@ -624,7 +633,7 @@ task's exit code.
 `TEST-*.xml` files under the build, in `build/test-results/` for Gradle and in `target/surefire-reports/` and
 `target/failsafe-reports/` for Maven, modified since the run started. Whatever the task, as long as it ran tests: a test
 task that was up to date wrote nothing, and shows no count. Only the numbers are kept with the run. What failed, the
-messages and the stacks, is read again for an agent's answer, and never saved or logged.
+messages and the stacks, stays in memory for an agent's answers, for the last 20 runs, and is never saved or logged.
 
 **Reaching agents.** Orca starts a small script for each of its agents, an MCP server, which passes what the agent asks on
 to the plugin's worker. The worker listens on `127.0.0.1` only, on a port and with a token that are new at each start. While
@@ -690,7 +699,7 @@ No build step: Orca loads the TypeScript files as they are.
 ```sh
 git clone https://github.com/jvm-builds/orca-jvm-build-runner.git && cd orca-jvm-build-runner
 orca plugin dev load .       # prints a fingerprint: run it again with --approve <fingerprint>
-orca plugin types .          # typings, then: npx -p typescript tsc -p .
+orca plugin types .          # typings, then: npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json    # unit tests: core logic, worker, panel store and view
 orca plugin validate . --json
 ```
@@ -704,9 +713,10 @@ Windows). It needs Node and Edge, Chrome or Chromium, and draws them with the pl
 orca-plugin.json          manifest: panel, status bar item, settings, agents' MCP server, capabilities
 CHANGELOG.md              what each version changed; new changes go under Unreleased
 .github/workflows/
+  check.yml               the tests, types and manifest of each push and pull request, on Linux and Windows
   release.yml             makes a release: checks, version, changelog, tag, GitHub Release page
 src/
-  worker.ts               Node worker: answers the panel, starts tasks, notifies
+  worker.ts               Node worker: answers the panel, notifies, and puts the services together
   protocol.ts             typed requests and events between panel and worker
   services/               the worker's side effects
     scan.ts               the builds of the workspace
@@ -716,6 +726,7 @@ src/
     tool-env.ts           the environment variables they get for that
     maven-repository.ts   Maven's local repository: poms and plugins
     jar.ts                reads one file out of a jar
+    launcher.ts           starts, stops and restarts runs, for the panel and for agents
     runs.ts               follows runs until they end or their terminal is closed
     test-reports.ts       finds the JUnit reports a run wrote
     exit-files.ts         the files exit codes are saved to
@@ -726,6 +737,7 @@ src/
     agent-server.ts       how agents reach the plugin: a local server, and the script Orca starts for each
     agent-tools.ts        the tools agents get: list, run, restart, stop, output and status; the shell calls they replace
     kept-output.ts        the output of agents' runs whose terminal was closed, for 30 minutes
+    safe-search.ts        an agent's search with a regular expression, given up when it takes too long
     command-help.ts       what the command editor knows of a build's tasks
     build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
@@ -788,6 +800,7 @@ src/
     editor.ts             the command editor's state and actions (no DOM)
     editor-box.ts         draws the command editor and reads its keys
     hooks-box.ts          draws the run options editor of a row
+    focus.ts              gives the keyboard's focus back after a paint (no DOM)
     main.ts               wires the store, DOM events and Orca events
     html.ts, icons.ts
   fixtures/               sample builds and helpers for the tests

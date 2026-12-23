@@ -65,7 +65,7 @@ jobs:
       - name: Types
         run: |
           "$ORCA" plugin types .
-          npx -y -p typescript tsc --noEmit -p .
+          npx -y -p typescript@7.1.2 tsc --noEmit -p .
 
       - name: Tests
         run: HOME=$(mktemp -d) "$ORCA" plugin test . --json

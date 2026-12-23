@@ -20,7 +20,7 @@ import type { Workspaces } from './workspace'
 /** The saved commands of a build, or the scripts of a worktree, by its id. */
 export type CommandsOf = (buildId: string) => readonly SavedCommand[]
 
-/** How long what was found in a worktree answers for it; the focused one is looked at again on each scan. */
+/** How long what was found in a worktree is not looked for again; the focused one is looked at on each scan. */
 const KEPT_MS = 5 * 60 * 1000
 
 export const programFor = ({ tool, wrapperDir }: Pick<BuildDef, 'tool' | 'wrapperDir'>, settings: Settings): Program => {
@@ -40,13 +40,15 @@ type Sources = {
   listingOf: (buildId: string) => 'loading' | 'waiting' | null
   savedCommands: () => Promise<CommandsOf>
   manualBuilds: () => Promise<IsManual>
+  /** Another worktree than the focused one was looked at again, and has other builds, modules or tasks. */
+  changed: () => void
 }
 
 export type Scanner = ReturnType<typeof createScanner>
 
 type Found = { at: number; builds: BuildDef[] }
 
-export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lists, listingOf, savedCommands, manualBuilds }: Sources) => {
+export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lists, listingOf, savedCommands, manualBuilds, changed }: Sources) => {
   /** Builds seen so far, by id, so runs and refreshes find their folder and wrapper. */
   const builds = new Map<string, BuildDef>()
   /** The worktree each was seen in. */
@@ -65,6 +67,45 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
     }
     found.set(root, result)
     return result
+  }
+
+  const isFresh = ({ at }: Found): boolean => Date.now() - at < KEPT_MS
+
+  /** Worktrees to look at again, one at a time: a big one takes a while, and nothing else runs in the worker meanwhile. */
+  const again = new Map<string, Settings>()
+  let turn: ReturnType<typeof setTimeout> | undefined
+  const lookNext = (): void => {
+    turn = undefined
+    const [next] = again
+    if (!next) return
+    const [root, settings] = next
+    again.delete(root)
+    const before = found.get(root)
+    if (before && !isFresh(before)) {
+      try {
+        const { builds: defs } = look(root, settings)
+        if (JSON.stringify(defs) !== JSON.stringify(before.builds)) changed()
+      } catch (error) {
+        orca.log(`looking for the builds of ${root} failed: ${String(error)}`)
+      }
+    }
+    if (again.size > 0) lookSoon()
+  }
+  const lookSoon = (): void => {
+    turn ??= setTimeout(lookNext, 50)
+    // Never keeps the worker process (or a test run) alive on its own.
+    ;(turn as unknown as { unref?: () => void }).unref?.()
+  }
+
+  /** What was found in a worktree. After a while it is looked at again, but what is known answers at once. */
+  const known = (root: string, settings: Settings): Found => {
+    const now = found.get(root)
+    if (!now) return look(root, settings)
+    if (!isFresh(now)) {
+      again.set(root, settings)
+      lookSoon()
+    }
+    return now
   }
 
   /** Why plugins are still missing after Maven was asked for them. */
@@ -97,8 +138,9 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
     }
   }
 
-  const listTasks = async (root: string, settings: Settings): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
-    const { builds: defs } = look(root, settings)
+  const listTasks = async (root: string, settings: Settings, recent = false): Promise<{ projects: ScriptProject[]; builds: BuildInfo[] }> => {
+    const last = found.get(root)
+    const { builds: defs } = recent && last && isFresh(last) ? last : look(root, settings)
     const [commandsOf, isManual] = await Promise.all([savedCommands(), manualBuilds()])
     const projects: ScriptProject[] = []
     const infos: BuildInfo[] = []
@@ -147,8 +189,8 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
       scanning = next.catch(() => undefined)
       return (last = await next)
     },
-    /** The builds of any worktree with every task, as their files are now. What the panel shows stays as it is. */
-    tasksIn: (root: string, settings: Settings): Promise<Pick<ScanResult, 'projects' | 'builds'>> => listTasks(root, settings),
+    /** The builds of any worktree with every task, as their files are now, or were a moment ago with `recent`. What the panel shows stays as it is. */
+    tasksIn: (root: string, settings: Settings, recent = false): Promise<Pick<ScanResult, 'projects' | 'builds'>> => listTasks(root, settings, recent),
     /** Resolves once no scan is on its way: what it finds need not be looked for again. */
     settled: (): Promise<unknown> => scanning,
     /** The last scan when it was of this workspace: searching it or opening a module needs no new one. */
@@ -158,8 +200,7 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, { lis
      * is not asked for this, so a pinned task shows in a new worktree as soon as its module is there.
      */
     nodesOf: (root: string, settings: Settings, commandsOf: CommandsOf): SectionNodes => {
-      const known = found.get(root)
-      const { builds: defs } = known && Date.now() - known.at < KEPT_MS ? known : look(root, settings)
+      const { builds: defs } = known(root, settings)
       const nodes = new Map<string, SectionNode>()
       for (const build of defs) {
         const launcher = programLabel(programFor(build, settings))

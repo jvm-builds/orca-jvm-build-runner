@@ -100,10 +100,10 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */
     'panel.show': { tab: 'frequent' | 'debug' }
-    /** Posted to every open panel after any change to runs, pins or usage. */
-    'runner.changed': RunnerState
-    /** Posted when the app stops, loads the class of a breakpoint or ends. */
-    'debug.changed': DebugState
+    /** Posted to every open panel after any change to runs, pins or usage. Null when it is too big for a post: the panel then asks for it. */
+    'runner.changed': RunnerState | null
+    /** Posted when the app stops, loads the class of a breakpoint or ends. Null as above. */
+    'debug.changed': DebugState | null
     /** Posted with it: each Debug view then asks for its file. */
     'code.changed': null
     /** Posted when a build tool answered or failed, and when Gradle is asked after a wait. */

@@ -19,35 +19,53 @@ export const LINES_READ = 500
 
 const tight = (text: string): string => text.replace(/\s/g, '')
 
-/**
- * How many rows the typed line goes on for, after the last one that names the run's files. `tail` is what follows the
- * run's id on that row.
- */
-const restOfTyped = (rows: readonly string[], command: string, tail: string): number => {
-  const ran = tight(command)
-  let rest = tight(tail)
-  for (let i = 0; i <= rows.length; i++) {
-    // POSIX ends with the command itself, PowerShell with what saves its exit code (core/hooks.ts).
-    const own = rest.slice(0, -1)
-    if (rest.endsWith(')') && (ran.endsWith(own) || own.endsWith(ran))) return i
-    if (rest.endsWith('}}') && rest.includes('$code')) return i
-    if (i === rows.length || rest.length > ran.length + 100) break
-    rest += tight(rows[i])
-  }
-  return 0
+/** Whether what follows the run's id, without its spaces, is all that is left of the typed line. */
+const endsTyped = (rest: string, ran: string): boolean => {
+  // PowerShell ends with what saves its exit code (core/hooks.ts), POSIX with the command itself.
+  if (rest.endsWith('"$code")}}') || rest.endsWith('"$code$after")}}')) return true
+  if (!rest.endsWith(')')) return false
+  // The id can be that of the step file, just before the command or its last step.
+  const own = rest.slice(0, -1).replace(/^(\.step)?'*&&/, '')
+  return own.endsWith(ran) || ran.endsWith(own)
 }
 
 /**
- * The end of a run's own output. The terminal also holds the line the plugin typed, wrapped over several rows. It
- * names the run's files, so everything up to the last row with the run's id goes, and what is left of the line.
+ * How many rows the typed line goes on for, after the last one that names the run's files, or null when its end is not
+ * found. `tail` is what follows the run's id on that row. The variables of the run options come after the id, so the
+ * line can go on for any number of rows.
  */
-export const ownOutput = (lines: readonly string[], { id, command }: Pick<RunEntry, 'id' | 'command'>): string => {
+const restOfTyped = (rows: readonly string[], command: string, tail: string): number | null => {
+  const ran = tight(command)
+  let rest = tight(tail)
+  if (rest && endsTyped(rest, ran)) return 0
+  for (let i = 0; i < rows.length; i++) {
+    rest += tight(rows[i])
+    if (/[)}]\s*$/.test(rows[i]) && rest.length > 1 && endsTyped(rest, ran)) return i + 1
+  }
+  return null
+}
+
+/** A run as its terminal shows it: `command` with its options, `secret` when the typed line holds the values of its run options. */
+export type TypedRun = Pick<RunEntry, 'id' | 'command'> & { secret?: boolean }
+
+/** Instead of an output that cannot be told apart from the typed line. */
+export const NOT_SHOWN = 'Its output is not shown: it could not be told apart from the line typed in its terminal, which holds the values of its run options.'
+
+/**
+ * The end of a run's own output. The terminal also holds the line the plugin typed, wrapped over several rows. It
+ * names the run's files, so everything up to the last row with the run's id goes, and what is left of the line. Null
+ * when that line holds values and its end is not found: agents must never read them.
+ */
+export const ownOutput = (lines: readonly string[], { id, command, secret = false }: TypedRun): string | null => {
   // The terminal may have cut the id in two at the end of a row.
   const holdsId = (i: number): boolean => lines[i].includes(id) || (i > 0 && !lines[i - 1].includes(id) && `${lines[i - 1]}${lines[i]}`.includes(id))
   let typed = lines.length - 1
   while (typed >= 0 && !holdsId(typed)) typed--
   const tail = typed < 0 ? '' : `${lines[typed - 1] ?? ''}${lines[typed]}`.split(id).pop() ?? ''
-  const start = typed < 0 ? 0 : typed + 1 + restOfTyped(lines.slice(typed + 1), command, tail)
+  const rest = typed >= 0 || secret ? restOfTyped(lines.slice(typed + 1), command, tail) : 0
+  // Without the id, the line scrolled out of what was read: all of it, or all but its last rows, which were just looked for.
+  if (rest === null && secret && typed >= 0) return null
+  const start = typed + 1 + (rest ?? 0)
   return lines.slice(start).map((line) => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
@@ -58,7 +76,7 @@ export const tailOf = (text: string, max = MAX_LINES): string => {
 }
 
 /** The end of a run's own output. */
-export const outputOf = (lines: readonly string[], run: Pick<RunEntry, 'id' | 'command'>): string => tailOf(ownOutput(lines, run))
+export const outputOf = (lines: readonly string[], run: TypedRun): string => tailOf(ownOutput(lines, run) ?? '')
 
 /** What the agent is asked to do with a failure it can fix. */
 export const FIX_ASK =
@@ -103,24 +121,24 @@ const AROUND = 2
 
 const numbered = (lines: readonly string[], from: number): string[] => lines.map((line, i) => `${from + i}: ${line}`)
 
+/** Which lines match a regular expression, whatever the case; 'invalid' for what is not one, 'slow' when it takes too long. */
+export type PatternSearch = (lines: readonly string[], pattern: string) => readonly boolean[] | 'invalid' | 'slow'
+
 /**
  * The lines of an output that match a search, with 2 lines around each, numbered: at most 100. A line matches the search
- * as a regular expression, or has all its words; the case does not matter.
+ * as a regular expression, or has all its words; the case does not matter. `byPattern`: services/safe-search.ts, as an
+ * expression of an agent could keep the worker busy for hours.
  */
-export const searchOutput = (text: string, search: string): string => {
+export const searchOutput = (text: string, search: string, byPattern: PatternSearch): string => {
   const lines = text.split('\n')
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-  let pattern: RegExp | null = null
-  try {
-    pattern = new RegExp(search, 'i')
-  } catch {
-    // Words only.
-  }
-  const matches = (line: string): boolean => !!pattern?.test(line) || (words.length > 0 && words.every((word) => line.toLowerCase().includes(word)))
+  const matched = byPattern(lines, search)
+  if (matched === 'slow') return `The search "${search}" takes too long: give a simpler regular expression, without repeats inside repeats such as (a+)+, or words.`
+  const matches = (line: string, i: number): boolean => (matched !== 'invalid' && matched[i]) || (words.length > 0 && words.every((word) => line.toLowerCase().includes(word)))
   const shown = new Set<number>()
   let found = 0
   lines.forEach((line, i) => {
-    if (!matches(line)) return
+    if (!matches(line, i)) return
     found++
     for (let j = Math.max(0, i - AROUND); j <= Math.min(lines.length - 1, i + AROUND); j++) shown.add(j)
   })

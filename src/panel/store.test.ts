@@ -267,3 +267,19 @@ test('a double click on Connect does not disconnect', async () => {
   await store.debug.disconnect('c1')
   assert.deepEqual(calls.map(([name]) => name), ['debug.connect', 'debug.disconnect'])
 })
+
+test('a change too big to be posted is asked for: once at a time, and once more when it changed meanwhile', async () => {
+  const answers: ((state: RunnerState) => void)[] = []
+  const store = createStore((() => new Promise((resolve) => answers.push(resolve as never))) as never, () => {})
+  const first = store.loadRunner()
+  void store.loadRunner()
+  void store.loadRunner()
+  assert.equal(answers.length, 1)
+  answers[0](EMPTY)
+  await new Promise((resolve) => setTimeout(resolve))
+  assert.equal(answers.length, 2)
+  answers[1](RUNNING)
+  await first
+  assert.equal(answers.length, 2)
+  assert.deepEqual(store.get().runner, RUNNING)
+})

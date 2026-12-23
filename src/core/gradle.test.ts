@@ -122,3 +122,18 @@ test('finds modules from the folders when settings computes its includes', () =>
   })
   assert.deepEqual(findGradleBuilds(fs, '/r', 2)[0].modules.map((m) => m.path), ['modules:a'])
 })
+
+test('what looks like a comment in a string is none, and a quote in a comment starts no string', () => {
+  const script = `
+    exclude '**/*.xml'
+    tasks.register('seedDb') { url = "https://shop.example/x" }
+    // don't: tasks.register('commented')
+    /* it's off: tasks.register('blocked') */
+    tasks.register('later') { include "**/*.java" }
+    def text = '''
+      // kept as text /*
+    '''
+    task run`
+  assert.deepEqual(declaredTasks(script).sort(), ['later', 'run', 'seedDb'])
+  assert.deepEqual(parseIncludes(`include 'a' // the "main" one\ninclude 'b' /* 'c' */`).include, ['a', 'b'])
+})

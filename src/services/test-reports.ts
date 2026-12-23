@@ -73,3 +73,25 @@ export const testResultsOf = (run: Pick<RunEntry, 'tool' | 'target' | 'startedAt
   }
   return all.length > 0 ? mergeResults(all) : null
 }
+
+/** How many ended runs keep what their reports said, in memory. */
+const MAX_KEPT = 20
+
+/**
+ * The same, read once for a run that ended: its answers ask for it again and again, and the next run of the build writes
+ * reports of its own.
+ */
+export const createTestReports = () => {
+  const kept = new Map<string, TestResults | null>()
+  return {
+    of: (run: RunEntry): TestResults | null => {
+      if (kept.has(run.id)) return kept.get(run.id)!
+      const results = testResultsOf(run)
+      if (run.exitCode !== undefined) {
+        kept.set(run.id, results)
+        if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!)
+      }
+      return results
+    }
+  }
+}

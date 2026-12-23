@@ -10,11 +10,36 @@ export const shellQuote = (value: string): string =>
 /** Quotes a value for PowerShell: single quotes, with embedded ones doubled. Typographic ones end a string there too. */
 export const powershellQuote = (value: string): string => `'${value.replace(/['\u2018-\u201b]/g, '$&$&')}'`
 
-/** Quotes one argument in the shell's own way, only when it needs it. */
+/** Whether cmd.exe would act on a sign of this text, which it does outside double quotes only. */
+const cmdActs = (text: string): boolean => {
+  let quoted = false
+  for (const char of text) {
+    if (char === '"') quoted = !quoted
+    else if (!quoted && /[&|<>^]/.test(char)) return true
+  }
+  return quoted && /[&|<>^]/.test(text)
+}
+
+/**
+ * An argument for a .cmd or .bat file started by PowerShell: cmd.exe reads it again, and PowerShell only puts double
+ * quotes around one with a space. Without them, "&" would start what follows it as a command.
+ */
+const batchArg = (value: string): string => {
+  // A space inside double quotes of its own gets no more of them.
+  const passed = /\s/.test(value.replace(/"[^"]*("|$)/g, '')) ? `"${value}"` : value
+  if (!cmdActs(passed)) return value
+  // Only the name of the option: agents read this too, and the value can be a secret.
+  if (value.includes('"')) throw new Error(`Windows cannot pass the value of ${value.split('=')[0].slice(0, 60)} on to the build tool: leave out its double quotes, or the & | < > ^ in it.`)
+  // The program reads \" as a quote: a \ at the end is doubled.
+  return `"${value.replace(/\\+$/, '$&$&')}"`
+}
+
+/** Quotes one argument in the shell's own way, only when it needs it. `batch`: PowerShell gives it to a .cmd or .bat file. */
 export const argQuote =
-  (shell: ShellSyntax) =>
-  (value: string): string => {
-    if (shell === 'posix') return shellQuote(value)
+  (shell: ShellSyntax, batch = true) =>
+  (raw: string): string => {
+    if (shell === 'posix') return shellQuote(raw)
+    const value = batch ? batchArg(raw) : raw
     // PowerShell cuts a bare "-Da.b=c" in two at the dot.
     return /^[\w%+=:./-]+$/.test(value) && !/^-.*[.:]/.test(value) ? value : powershellQuote(value)
   }
@@ -75,7 +100,8 @@ export const buildCommand = (
   } else {
     exe = powershell ? `& ${powershellQuote(localExecutable(program, true))}` : shellQuote(localExecutable(program, false))
   }
-  const commands = steps.map((step) => [exe, ...[...step, ...extra].map(argQuote(shell))].join(' '))
+  const isExe = program.kind === 'local' && !program.home && /\.exe$/i.test(program.path)
+  const commands = steps.map((step) => [exe, ...[...step, ...extra].map(argQuote(shell, !isExe))].join(' '))
   return inFolder(dir, chain(commands, shell, stepFile), shell)
 }
 

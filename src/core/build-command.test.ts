@@ -85,3 +85,19 @@ test('a task name cannot add commands to the line, in either shell', () => {
   assert.equal(argQuote('powershell')(name), "'x''; calc; '''")
   assert.equal(argQuote('powershell')(':app:test'), ':app:test')
 })
+
+test('PowerShell: cmd.exe reads the arguments of a .bat again, and must run nothing of them', () => {
+  const quote = argQuote('powershell')
+  assert.equal(quote('--url=http://h/?a=1&ver'), `'"--url=http://h/?a=1&ver"'`)
+  assert.equal(quote('--tests=A|B\\'), `'"--tests=A|B\\\\"'`, 'a \\ at the end is no escape')
+  // PowerShell puts quotes around a space: those of its own are enough.
+  assert.equal(quote('--note=a & b'), "'--note=a & b'")
+  assert.equal(quote('--rate=50%'), '--rate=50%')
+  assert.equal(quote('--json={"a":1}'), `'--json={"a":1}'`)
+  assert.throws(() => quote('--json={"a":1}&ver'), /^Error: Windows cannot pass the value of --json on to the build tool: [^1]*$/)
+  assert.throws(() => quote('-DargLine=-Da="x&ver" -Db=2'), /Windows cannot pass/)
+  // A program that is no .bat gets it as it is.
+  const mvnd = programOf('maven', null, 'local', 'C:/mvnd/bin/mvnd.exe', false)
+  assert.match(buildCommand('/r', mvnd, [['test', '-Da=b&c']], 'powershell'), /mvnd\.exe' test '-Da=b&c'$/)
+  assert.equal(argQuote('posix')('--url=http://h/?a=1&ver'), "'--url=http://h/?a=1&ver'")
+})

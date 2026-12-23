@@ -11,9 +11,11 @@ const BUILD_FILES = ['build.gradle.kts', 'build.gradle'] as const
 const COMMON_TASKS = ['assemble', 'build', 'check', 'clean', 'test'] as const
 const ROOT_ONLY_TASKS = ['tasks'] as const
 
-/** Drops comments so commented-out includes, plugins and tasks are ignored. Keeps `://` in URLs. */
-export const stripComments = (text: string): string =>
-  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+/** A string, which can hold what looks like a comment, such as a URL or a file pattern with stars, or else a comment. */
+const STRING_OR_COMMENT = /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g
+
+/** Drops comments so commented-out includes, plugins and tasks are ignored. Keeps strings as they are. */
+export const stripComments = (text: string): string => text.replace(STRING_OR_COMMENT, (_all, string?: string) => string ?? '')
 
 const literalsAfter = (text: string, keyword: RegExp): string[] => {
   const found: string[] = []

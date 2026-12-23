@@ -78,6 +78,25 @@ const DOUBLE_CLICK_MS = 500
 
 type Request = PluginBridgeApi['request']
 
+/** Asks once at a time: when it is wanted again meanwhile, once more at the end, however often. */
+const oneAtATime = (ask: () => Promise<void>): (() => Promise<void>) => {
+  let going = false
+  let again = false
+  return async () => {
+    again = true
+    if (going) return
+    going = true
+    try {
+      while (again) {
+        again = false
+        await ask()
+      }
+    } finally {
+      going = false
+    }
+  }
+}
+
 export const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
 /** `isShown` says whether the person can see the panel: Orca keeps it running while it is hidden. */
@@ -255,6 +274,11 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     pin: (key: string, pinned: boolean) => mutate(() => request('script.pin', { key, pinned })),
     clearUsage: () => mutate(() => request('usage.clear')),
     setRunner: (runner: RunnerState) => patch({ runner }),
+    /** For a change too big to be posted. Nobody asked for it: a failure only leaves the list as it is. */
+    loadRunner: oneAtATime(async () => {
+      const runner = await request('runner.state').catch(() => null)
+      if (runner) patch({ runner })
+    }),
     setQuery: (query: string) => patch({ query }),
     setTab: (tab: ViewTab) => patch({ tab }),
     /** Shows a whole tab, whatever was searched before. */
@@ -332,10 +356,10 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     },
     setDebug,
     /** Nobody asked for it: a failure only leaves the tab as it is. */
-    loadDebug: async (): Promise<void> => {
+    loadDebug: oneAtATime(async () => {
       const debug = await request('debug.state').catch(() => null)
       if (debug) setDebug(debug)
-    },
+    }),
     debug: {
       connect: (id: string): Promise<void> => {
         connected = { id, at: now() }

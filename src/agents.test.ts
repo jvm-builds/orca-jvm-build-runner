@@ -63,7 +63,7 @@ const commands = (host: Host) => (host.callsOf('terminal.create') as { command: 
 /** Ends the newest run the way a shell does, once it was started. */
 const endRun = async (host: Host, exitCode: number) => {
   while (commands(host).length === 0) await sleep(10)
-  writeFileSync(/[\w:/.-]+\/runs\/[a-z0-9]+/.exec(commands(host).at(-1) ?? '')![0], `${exitCode}\n`)
+  writeFileSync(/[^\s'">]+\/runs\/[a-z0-9]+/.exec(commands(host).at(-1) ?? '')![0], `${exitCode}\n`)
 }
 
 type Answer = { result?: { tools?: { name: string }[]; content?: { text: string }[]; isError?: boolean; instructions?: string }; error?: { code: number } }
@@ -328,6 +328,71 @@ test('a saved command runs by its name, with what runs before and after it', asy
   assert.match(commands(host)[0], /server start/)
 })
 
+test('the values of run options never reach an agent, also once the worker started again and the options changed', async () => {
+  const key = `${SHOP}|:app::build`
+  const env = [1, 2, 3].map((n) => ({ name: `DB_PASSWORD_${n}`, value: `hush-${'x'.repeat(48)}-${n}` }))
+  const before = workspaceHost()
+  const worker = await mount(before)
+  await worker.request('scripts.scan', {})
+  await call('list_tasks')
+  await worker.request('hooks.save', { key, before: '', after: '', always: false, env, jvm: '-Dtoken=hush' })
+  await worker.request('script.run', CLICK)
+  const typed = commands(before)[0]
+  assert.match(typed, /hush/)
+  const lines = [...typed.match(/.{1,80}/g)!, '> Task :app:build', 'BUILD SUCCESSFUL']
+  before.respond('terminal.read', { lines, truncated: false })
+  const read = async () => [(await call('task_status', { task: ':app:build' })).text, (await call('task_output', { task: ':app:build' })).text]
+  for (const text of await read()) {
+    assert.match(text, /> Task :app:build\n/)
+    assert.ok(!text.includes('hush'), text)
+  }
+  const [run] = (await worker.request('runner.state')).runs
+  assert.equal(run.withOptions, true)
+  assert.ok(!JSON.stringify(run).includes('hush'))
+
+  // Orca restarted, and the options were cleared since.
+  const after = workspaceHost({ agentsRunTasks: true }, { runs: [run as unknown as JsonValue] })
+  after.respond('terminal.read', { lines, truncated: false })
+  await mount(after)
+  for (const text of await read()) {
+    assert.match(text, /could not be told apart from the line typed in its terminal/)
+    assert.ok(!text.includes('hush'), text)
+  }
+})
+
+test('a task that a click is starting right now: the agent gets that run', async () => {
+  const host = workspaceHost()
+  const worker = await mount(host)
+  await worker.request('scripts.scan', {})
+  await call('list_tasks')
+  let open = () => {}
+  host.respond('terminal.create', () => new Promise((resolve) => (open = () => resolve({ terminalId: 'term-9' }))) as never)
+  const click = worker.request('script.run', CLICK)
+  while (commands(host).length === 0) await sleep(5)
+  const asked = call('run_task', { task: ':app:build', build: 'shop' })
+  await sleep(100)
+  open()
+  await click
+  const { text, failed } = await asked
+  assert.equal(failed, false, text)
+  assert.match(text, /^It was running already, so it was not started again/)
+  assert.equal(commands(host).length, 1)
+})
+
+test('a terminal that is closed while it is read: the output that was kept is given', async () => {
+  const host = workspaceHost({ agentsRunTasks: true, agentsOnlyThroughPlugin: true })
+  const worker = await mount(host)
+  const answer = call('run_task', { task: ':app:test', build: 'shop' })
+  await endRun(host, 1)
+  await answer
+  while (closed(host) === 0) await sleep(10)
+  host.respond('terminal.read', () => {
+    throw new Error('gone')
+  })
+  assert.match((await call('task_output', { task: ':app:test' })).text, /expected 90 but got 100/)
+  assert.equal((await worker.request('runner.state')).runs[0].closed, true)
+})
+
 test('anything that is not a name starts nothing, and gets the closest names', async () => {
   const host = workspaceHost({ agentsRunTasks: true }, { commands: [{ id: 'abcdefgh1', build: SHOP, name: 'Deploy shop', line: ':app:build' }] })
   await mount(host)
@@ -429,8 +494,15 @@ test('what keeps running is not waited for: marked so by the person, or started 
   const lasting = /is still running .*It keeps running until it is stopped, such as a server, so nobody waits for its end: go on\. task_output reads its output, stop_task ends it\./
   assert.match(await send(8, 'run_task', { task: ':app:test', build: 'shop' }), lasting)
   assert.match(await send(9, 'task_status', { task: ':app:test' }), lasting)
-  // Not marked, but the agent knows it keeps running.
-  assert.match(await send(10, 'run_task', { task: ':app:build', build: 'shop', background: true }), lasting)
+  // Not marked: a server the agent knows, or a build the person asked not to wait for. Its end is then waited for.
+  const background = /is still running .*It runs in the background, so nobody waits for its end: go on\. Unless it keeps running by design, such as a server, call task_status when you need its result, and before you say it works: task_status waits for its end\./
+  assert.match(await send(10, 'run_task', { task: ':app:build', build: 'shop', background: true }), background)
+  const message = { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'task_status', arguments: { task: ':app:build' }, _meta: { progressToken: 'p11' } } }
+  const status = post({ cwd: `${ROOT}/shop/app`, client: 'claude-code', message })
+  // Past the wait of these tests: an answer before the end would be a bug.
+  await sleep(1500)
+  await endRun(host, 1)
+  assert.match((await linesOf(await status)).at(-1)?.result?.content?.[0].text ?? '', /^":app:build" failed \(exit code 1\)/)
 })
 
 test('other agents are told it still runs', async () => {

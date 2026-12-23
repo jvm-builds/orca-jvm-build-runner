@@ -10,12 +10,13 @@ No build step and no dependencies: Orca loads the TypeScript files as they are.
 ```sh
 orca plugin types .                        # once per clone: writes .orca/types, which tsc needs
 orca plugin test . --json                  # all tests
-npx -y -p typescript tsc --noEmit -p .     # types
+npx -y -p typescript@7.1.2 tsc --noEmit -p .   # types
 orca plugin validate . --json              # manifest
 orca plugin logs jvm-builds.runner         # log of the installed plugin
 ```
 
-All three checks must pass before a change is done.
+All three checks must pass before a change is done. `.github/workflows/check.yml` runs them on Linux and Windows. The
+version of TypeScript is there, here, in `release.yml` and in the README: raise it in all of them.
 
 ## Words
 

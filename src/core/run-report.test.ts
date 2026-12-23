@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { scriptCommand, terminalLine } from './hooks'
-import { isDone, outputOf, rangeOf, reportOf, searchOutput } from './run-report'
+import { searchPattern } from '../services/safe-search'
+import { isDone, outputOf, ownOutput, rangeOf, reportOf, searchOutput } from './run-report'
 import type { RunEntry } from './types'
 
 const run = (more: Partial<RunEntry> = {}): RunEntry => ({
@@ -77,14 +78,51 @@ test('with options, the typed line goes, and the values in it with it', () => {
 
 test('task_output: what matches a search, with 2 lines around, or a range of lines', () => {
   const text = Array.from({ length: 300 }, (_, i) => (i === 100 ? 'jackson-databind 2.17' : `line ${i}`)).join('\n')
-  assert.equal(searchOutput(text, 'Jackson'), '1 matching line of 300:\n99: line 98\n100: line 99\n101: jackson-databind 2.17\n102: line 101\n103: line 102')
+  assert.equal(searchOutput(text, 'Jackson', searchPattern), '1 matching line of 300:\n99: line 98\n100: line 99\n101: jackson-databind 2.17\n102: line 101\n103: line 102')
   // Not a regular expression: words, all on the line.
-  assert.match(searchOutput(text, '2.17 jackson-databind'), /^1 matching line/)
-  assert.equal(searchOutput(text, 'databind ['), 'No line matches "databind [" in its 300 lines.')
-  assert.match(searchOutput(text, 'line'), /…cut at 100 lines/)
-  assert.equal(searchOutput(text, 'nothing'), 'No line matches "nothing" in its 300 lines.')
+  assert.match(searchOutput(text, '2.17 jackson-databind', searchPattern), /^1 matching line/)
+  assert.equal(searchOutput(text, 'databind [', searchPattern), 'No line matches "databind [" in its 300 lines.')
+  assert.match(searchOutput(text, 'line', searchPattern), /…cut at 100 lines/)
+  assert.equal(searchOutput(text, 'nothing', searchPattern), 'No line matches "nothing" in its 300 lines.')
   assert.equal(rangeOf(text, 2, 2), 'Lines 2 to 3 of 300:\n2: line 1\n3: line 2')
   assert.match(rangeOf(text, -2), /^Lines 299 to 300 of 300:\n299: line 298\n300: line 299$/)
   assert.equal(rangeOf(text, 1, 500).split('\n').length, 101)
   assert.equal(rangeOf(text, 400), 'It has 300 lines.')
+})
+
+const rowsOf = (typed: string, width: number): string[] => typed.match(new RegExp(`.{1,${width}}`, 'g')) ?? []
+const FILES = { exitFile: '/cache/runs/abcdefgh1', stepFile: '/cache/runs/abcdefgh1.step', root: '/ws' }
+
+test('no value of the run options is ever in the output, however long they are', () => {
+  const command = 'cd /ws/shop && ./mvnw verify "-DargLine=-Dtoken=hush-in-line -Xmx1g"'
+  for (const count of [1, 2, 5, 50]) {
+    const env = Array.from({ length: count }, (_, i) => [`SECRET_${i}`, `hush${'x'.repeat(45)}(${i})`] as const)
+    for (const shell of ['posix', 'powershell'] as const) {
+      for (const hooks of [undefined, { before: 'db up', after: 'db down', always: true }]) {
+        const typed = terminalLine(command, { ...FILES, shell, env, ...(hooks ? { hooks } : {}) })
+        for (const width of [37, 60, 80, 120, 200]) {
+          const lines = [...rowsOf(typed, width), 'Started ShopApplication', 'done (ok)']
+          assert.equal(ownOutput(lines, { id: 'abcdefgh1', command, secret: true }), 'Started ShopApplication\ndone (ok)', `${count} ${shell} ${width}`)
+        }
+      }
+    }
+  }
+})
+
+test('the last step of a command with several: the line goes too', () => {
+  const command = 'cd /ws && ./gradlew :a:war && ./gradlew :b:check'
+  const typed = terminalLine('cd /ws && ./gradlew :a:war && echo 1 >| /cache/runs/abcdefgh1.step && ./gradlew :b:check', { ...FILES, shell: 'posix' })
+  for (const width of [40, 80]) assert.equal(ownOutput([...rowsOf(typed, width), 'BUILD SUCCESSFUL'], { id: 'abcdefgh1', command }), 'BUILD SUCCESSFUL', String(width))
+})
+
+test('when the end of the typed line is not found, its values are not shown, nor what may be the output', () => {
+  const typed = terminalLine('cd /ws && ./mvnw verify -Dexec.args=hush', { ...FILES, shell: 'posix', env: [['TOKEN', 'hush'.repeat(20)]] })
+  // The options changed, and the worker restarted: what was typed is no longer known.
+  const lines = [...rowsOf(typed, 60), 'BUILD SUCCESSFUL']
+  assert.equal(ownOutput(lines, { id: 'abcdefgh1', command: 'cd /ws && ./mvnw verify', secret: true }), null)
+  // Only the end of the line is left in what was read.
+  const known = { id: 'abcdefgh1', command: 'cd /ws && ./mvnw verify -Dexec.args=hush', secret: true }
+  for (let from = 1; from <= rowsOf(typed, 60).length; from++) assert.equal(ownOutput(lines.slice(from), known), 'BUILD SUCCESSFUL', String(from))
+  // All of it scrolled out.
+  assert.equal(ownOutput(['line 1', 'line 2'], known), 'line 1\nline 2')
 })

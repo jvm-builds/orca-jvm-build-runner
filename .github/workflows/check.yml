@@ -1,0 +1,70 @@
+# Checks every push to main and every pull request on Linux and on Windows, where paths, shells and quoting are others.
+# It releases nothing: release.yml does, and runs the same checks first.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Orca, for its plugin CLI (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo stablyai/orca --pattern 'orca-ide_*_amd64.deb' --dir "$RUNNER_TEMP/orca"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/orca/*.deb
+          # On Linux the CLI is orca-ide: orca is GNOME's screen reader.
+          cli=$(dpkg -L orca-ide | grep -E '/resources/bin/orca(-ide)?$' | head -n 1)
+          if [ -z "$cli" ]; then echo "::error::The Orca package has no CLI in resources/bin."; exit 1; fi
+          echo "ORCA=$cli" >> "$GITHUB_ENV"
+
+      - name: Install Orca, for its plugin CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo stablyai/orca --pattern 'orca-windows-setup.exe' --dir "$env:RUNNER_TEMP/orca"
+          Start-Process "$env:RUNNER_TEMP/orca/orca-windows-setup.exe" -ArgumentList '/S' -Wait
+          $cli = "$env:LOCALAPPDATA/Programs/orca/resources/bin/orca.exe"
+          if (-not (Test-Path $cli)) { Write-Output "::error::Orca's installer left no CLI at $cli."; exit 1 }
+          "ORCA=$($cli.Replace('\', '/'))" >> $env:GITHUB_ENV
+
+      - name: Types
+        run: |
+          "$ORCA" plugin types .
+          npx -y -p typescript@7.1.2 tsc --noEmit -p .
+
+      - name: Tests
+        run: HOME=$(mktemp -d) "$ORCA" plugin test . --json
+
+      - name: Manifest
+        run: '"$ORCA" plugin validate . --json'

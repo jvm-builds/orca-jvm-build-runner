@@ -20,6 +20,7 @@ import {
 import { classOf, filesNamed, filesOfFrame, isOtherCode, lineOfClass, offerFiles, parsePlace } from '../core/java-files'
 import { findSource, type SourceId } from '../core/source-id'
 import type { Worktree } from '../core/worktrees'
+import { isDirectory } from '../core/tool-run'
 import { createCell } from './cell'
 import { attach, type Breakpoint, type DebugSession, type Frame, type Stop } from './debug-session'
 import type { JavaFiles } from './java-files'
@@ -250,16 +251,19 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
 
   const isLookedAt = async ({ worktree }: Session): Promise<boolean> => (await focused())?.path === worktree.path
 
+  const remind = (from: Connected, place: string): Paused['reminder'] =>
+    setTimeout(() => void notify(`⏸ ${place}`, `Still paused in ${from.connection.name}`).catch(failed('a notification')), LONG_MS)
+
   const onStop = async (from: Connected, stop: Stop): Promise<void> => {
     const ids = idsOf(from, stop)
-    const frames = await from.jvm.framesOf(stop.thread)
+    // A thread that is paused always shows, with what could be read of it: the app waits for the person.
+    const frames = await from.jvm.framesOf(stop.thread).catch((error): Frame[] => (failed('reading a stack')(error), []))
     const shown = await shownFrames(from.worktree.path, frames)
     if (!sessions.has(from)) return
     const thread = threadOf(from, stop.thread)
     const place = shown[0] ? frameText(shown[0]) : stop.threadName
-    const reminder = setTimeout(() => void notify(`⏸ ${place}`, `Still paused in ${from.connection.name}`).catch(failed('a notification')), LONG_MS)
     clearTimeout(stops.get(thread)?.reminder)
-    stops.set(thread, { from, stop, ids, since: Date.now(), frames, shown, reminder })
+    stops.set(thread, { from, stop, ids, since: Date.now(), frames, shown, reminder: remind(from, place) })
     const mine = stepping === thread
     // Not the end of a step: the person is at the debugger already.
     if (stop.reason === 'breakpoint' && (await isLookedAt(from))) void stopped().catch(failed('showing the Debug tab'))
@@ -267,7 +271,10 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     const isFree = !stepping?.startsWith(threadOf(from, ''))
     if (mine || (!current && isFree)) {
       const looked = await isLookedAt(from)
-      await show(thread, 0, looked)
+      await show(thread, 0, looked).catch((error) => {
+        failed('reading the variables')(error)
+        if (stops.has(thread)) message = `${place} is paused, but its variables could not be read: ${(error as Error).message}`
+      })
       if (mine && stepping === thread) {
         stepping = null
         seenIn = null
@@ -284,14 +291,33 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     if (current?.thread === thread) current = null
   }
 
+  /**
+   * Has a paused thread go on. It leaves the list first, as it can stop again before the JVM answered; when the JVM did
+   * not let it go, it is still paused, and is put back.
+   */
+  const goOn = async (thread: string, paused: Paused, how: () => Promise<unknown>): Promise<void> => {
+    const looked = current?.thread === thread ? current : null
+    left(thread)
+    try {
+      await how()
+    } catch (error) {
+      if (sessions.has(paused.from) && !stops.has(thread)) {
+        stops.set(thread, { ...paused, reminder: remind(paused.from, paused.shown[0] ? frameText(paused.shown[0]) : paused.stop.threadName) })
+        current ??= looked
+      }
+      throw error
+    }
+  }
+
+  /** One that cannot go on does not keep the others. */
   const letGo = async (threads: readonly string[]): Promise<void> => {
+    const problems: unknown[] = []
     for (const thread of threads) {
       const paused = stops.get(thread)
-      if (!paused) continue
-      left(thread)
-      await paused.from.jvm.resume(paused.stop.thread)
+      if (paused) await goOn(thread, paused, () => paused.from.jvm.resume(paused.stop.thread)).catch((error) => problems.push(error))
     }
     await showNext()
+    if (problems.length > 0) throw problems[0]
   }
 
   /** After a resume, the next paused thread takes its place. */
@@ -626,17 +652,27 @@ export const createDebugger = (orca: OrcaWorkerApi, { workspaces, files, openFil
     step: async (thread: string, kind: StepKind, seen?: { root: string; path: string }): Promise<void> => {
       const paused = stops.get(thread)
       if (!paused) return
-      left(thread)
       stepping = thread
       seenIn = seen ? keyOf(seen.root, seen.path) : null
       try {
-        await paused.from.jvm.step(paused.stop.thread, kind)
+        await goOn(thread, paused, () => paused.from.jvm.step(paused.stop.thread, kind))
       } catch (error) {
         stepping = null
         seenIn = null
         throw error
       }
       for (const until = Date.now() + STEP_MS; stepping === thread && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 5))
+    },
+    /**
+     * Forgets the breakpoints of worktrees that were deleted: Orca no longer lists them, and their folder is gone. Never
+     * when Orca lists none, or when the drive they were on is not there.
+     */
+    forgetWorktrees: async (): Promise<void> => {
+      const listed = new Set((await workspaces.all()).map(({ path }) => path))
+      if (listed.size === 0) return
+      const isGone = (root: string): boolean => !listed.has(root) && !isDirectory(root) && isDirectory(/^[a-z]:/i.test(root) ? `${root.slice(0, 2)}/` : '/')
+      const gone = new Set((await breakpoints.get()).map(({ root }) => root).filter(isGone))
+      if (gone.size > 0) await breakpoints.update((list) => list.filter(({ root }) => !gone.has(root)))
     },
     /** The thread the person looks at: what the plugin's commands act on. */
     currentThread: (): string | null => current?.thread ?? null,

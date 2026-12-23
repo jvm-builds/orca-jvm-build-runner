@@ -3,7 +3,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { CallContext, Tool, ToolAnswer, ToolServer } from '../core/mcp'
 import { joinSteps, shellSign } from '../core/command-line'
 import { buildCallsOf } from '../core/shell-builds'
-import { findingsOf, FIX_ASK, isDone, LINES_READ, ownOutput, rangeOf, reportOf, searchOutput, SHORT_TAIL, SUCCESS_TAIL, tailOf } from '../core/run-report'
+import { findingsOf, FIX_ASK, isDone, LINES_READ, NOT_SHOWN, ownOutput, rangeOf, reportOf, searchOutput, SHORT_TAIL, SUCCESS_TAIL, tailOf, type TypedRun } from '../core/run-report'
 import { outcomeOf } from '../core/run-status'
 import { buildLabel, closestTo, namedExactly, plain, queryWords, runnablesOf, runnableText, type Runnable } from '../core/runnables'
 import { formatDuration, isFinished, nameOf } from '../core/run-status'
@@ -17,8 +17,8 @@ import type { Runs } from './runs'
 import type { Scanner } from './scan'
 import { readSettings, type Settings } from './settings'
 import { KEPT_LINES } from './kept-output'
-import { countsText } from '../core/test-results'
-import { testResultsOf } from './test-reports'
+import { countsText, type TestResults } from '../core/test-results'
+import { searchPattern } from './safe-search'
 import type { Workspaces } from './workspace'
 
 /** How long a call waits for a run to end. Some agents give up on a tool after a minute. */
@@ -58,8 +58,11 @@ const BUILD = { type: 'string', description: `The folder of the build, as list_t
 const BACKGROUND = {
   type: 'boolean',
   description:
-    'true for what keeps running until it is stopped, such as a server or a watch: the answer comes after a few seconds, once it started, instead of waiting for its end. What the person marked "Keeps running" is always started so.'
+    'true for what keeps running until it is stopped, such as a server or a watch, or for a run the person asked not to wait for, such as tests "in the background": the answer comes after a few seconds, once it started, instead of waiting for its end. Never only because it may take long. What the person marked "Keeps running" is always started so.'
 } as const
+
+/** Why the end of a run is not waited for: the person marked it "Keeps running", or the agent gave background. */
+type Lasting = false | 'marked' | 'background'
 
 const TOOLS: readonly Tool[] = [
   {
@@ -77,7 +80,7 @@ const TOOLS: readonly Tool[] = [
     description:
       'Runs a saved command, a script, or Gradle or Maven tasks with their options (build, test, compile, dependencies...) in a terminal of its own that the person sees, and answers with how it ended: the failed tests and compile errors first, then the end of its output. ' +
       'It waits 45 seconds at most. When it answers "still running", never run it again: ask task_status, which waits for its end. ' +
-      'For what keeps running until it is stopped, such as a server, give background: it then answers after a few seconds, once it started. A name that does not exist starts nothing. ' +
+      'For what keeps running until it is stopped, such as a server, or when the person asks not to wait, give background: it then answers after a few seconds, once it started. A name that does not exist starts nothing. ' +
       'For several in a row that depend on each other, run the next one once the one before succeeded. Tell the person the full name of what you started.',
     inputSchema: {
       type: 'object',
@@ -158,7 +161,9 @@ type Sources = {
   /** Resolves once its terminal is closed. */
   stop: (run: RunEntry) => Promise<void>
   /** The command as it was typed, with the options of the run: its output begins after it. */
-  typed: (run: RunEntry) => Promise<string>
+  typed: (run: RunEntry) => Promise<TypedRun>
+  /** What its tests gave, or null when it ran none. */
+  testResults: (run: RunEntry) => TestResults | null
   /** What a run printed, once the plugin closed its terminal. */
   kept: (run: RunEntry) => readonly string[] | undefined
   /** Gradle's listings of all tasks. */
@@ -180,13 +185,14 @@ export type AgentTiming = { waitMs: number; progressMs: number; quickMs: number 
 
 export const createAgentTools = (
   orca: OrcaWorkerApi,
-  { workspaces, scanner, help, runs, launch, restart, stop, typed, kept, listings, keepsRunning }: Sources,
+  { workspaces, scanner, help, runs, launch, restart, stop, typed, testResults, kept, listings, keepsRunning }: Sources,
   timing: AgentTiming = { waitMs: WAIT_MS, progressMs: PROGRESS_MS, quickMs: QUICK_MS }
 ) => {
   type Place = { worktree: Worktree; settings: Settings; all: Runnable[]; builds: Awaited<ReturnType<Scanner['tasksIn']>>['builds'] }
 
-  const look = async (worktree: Worktree, settings: Settings): Promise<Place> => {
-    const { projects, builds } = await scanner.tasksIn(worktree.path, settings)
+  /** `recent`: as its files were a moment ago, for what only needs the names of runs. */
+  const look = async (worktree: Worktree, settings: Settings, recent = false): Promise<Place> => {
+    const { projects, builds } = await scanner.tasksIn(worktree.path, settings, recent)
     return { worktree, settings, builds, all: runnablesOf(projects, builds) }
   }
 
@@ -275,52 +281,66 @@ export const createAgentTools = (
   }
 
   /** What a run printed: from its terminal, or what was kept once the plugin closed it. */
-  const linesOf = async (run: RunEntry, max = LINES_READ): Promise<readonly string[] | undefined> =>
-    run.closed ? kept(run) : (await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: max })).lines
+  const linesOf = async (run: RunEntry, max = LINES_READ): Promise<readonly string[] | undefined> => {
+    if (run.closed) return kept(run)
+    try {
+      return (await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: max })).lines
+    } catch (error) {
+      // The plugin closed it since the run was looked up.
+      const lines = kept(run)
+      if (lines) return lines
+      throw error
+    }
+  }
 
   /**
    * Read for this answer only: it can hold secrets, so it is neither saved nor logged. A failed run gives first what
    * its tests and output say went wrong, then a shorter end.
    */
   const outputText = async (run: RunEntry): Promise<string> => {
-    let output: string
+    let output: string | null
     try {
       const lines = await linesOf(run)
       if (!lines) return '\n\nIts terminal was closed, and its output is no longer kept.'
-      output = ownOutput(lines, { id: run.id, command: await typed(run) })
+      output = ownOutput(lines, await typed(run))
     } catch {
       return '\n\nIts output could not be read.'
     }
+    const hidden = output === null ? `\n\n${NOT_SHOWN}` : ''
+    output ??= ''
     // A run that succeeded: its tests and a short end. task_output reads the rest.
     if (outcomeOf(run) === 'success') {
       const tests = run.tests ? `\n\nTests: ${countsText(run.tests)}.` : ''
       const tail = tailOf(output, SUCCESS_TAIL)
-      return `${tests}${tail ? `\n\nEnd of the output:\n${tail}` : ''}${output.split('\n').length > SUCCESS_TAIL ? '\n\ntask_output reads the rest of its output.' : ''}`
+      return `${tests}${tail ? `\n\nEnd of the output:\n${tail}` : ''}${output.split('\n').length > SUCCESS_TAIL ? '\n\ntask_output reads the rest of its output.' : ''}${hidden}`
     }
-    const findings = outcomeOf(run) === 'failure' ? findingsOf(output, testResultsOf(run)) : { text: '', fixable: false }
-    if (!findings.text) return output ? `\n\nEnd of the output:\n${tailOf(output)}` : ''
+    const findings = outcomeOf(run) === 'failure' ? findingsOf(output, testResults(run)) : { text: '', fixable: false }
+    if (!findings.text) return output ? `\n\nEnd of the output:\n${tailOf(output)}` : hidden
     const tail = tailOf(output, SHORT_TAIL)
-    return `\n\n${findings.text}${tail ? `\n\nEnd of the output:\n${tail}` : ''}${findings.fixable ? `\n\n${FIX_ASK}` : ''}`
+    return `\n\n${findings.text}${tail ? `\n\nEnd of the output:\n${tail}` : ''}${hidden}${findings.fixable ? `\n\n${FIX_ASK}` : ''}`
   }
 
   /**
-   * How a run went, once it ended or the wait is over. `lasting`: it keeps running until it is stopped, so its answer
-   * only waits until `until`, a few seconds after it started, or not at all for task_status.
+   * How a run went, once it ended or the wait is over. With `lasting`, its answer only waits until `until`, a few
+   * seconds after it started, or not at all for task_status: `marked` when the person marked it "Keeps running",
+   * `background` when the agent gave background, for a server or for a run the person asked not to wait for.
    */
-  const tell = async (run: RunEntry, context: CallContext, before: string, until: number, lasting = false): Promise<ToolAnswer> => {
+  const tell = async (run: RunEntry, context: CallContext, before: string, until: number, lasting: Lasting = false): Promise<ToolAnswer> => {
     const now = await settle(run, until, context)
     if (!now) return { text: `${before}"${nameOf(run)}" was stopped: its terminal was closed.` }
     const next = isDone(now)
       ? ''
-      : lasting
+      : lasting === 'marked'
         ? ' It keeps running until it is stopped, such as a server, so nobody waits for its end: go on. task_output reads its output, stop_task ends it.'
-        : ' Use task_status to wait for its end, unless it keeps running by design, such as a server: then go on, and read its output with task_output.'
+        : lasting === 'background'
+          ? ' It runs in the background, so nobody waits for its end: go on. Unless it keeps running by design, such as a server, call task_status when you need its result, and before you say it works: task_status waits for its end. task_output reads its output, stop_task ends it.'
+          : ' Use task_status to wait for its end, unless it keeps running by design, such as a server: then go on, and read its output with task_output.'
     return { text: `${before}${reportOf(now, Date.now())}${next}\nCommand: ${now.tool === 'shell' ? now.line : now.command}${await outputText(now)}` }
   }
 
-  /** Until when starting it waits: a few seconds for what keeps running, the short wait for the rest. */
-  const startWait = async (run: RunEntry, context: CallContext, background: boolean): Promise<{ until: number; lasting: boolean }> => {
-    const lasting = background || (await keepsRunning(run))
+  /** Until when starting it waits: a few seconds for what keeps running or runs in the background, the short wait for the rest. */
+  const startWait = async (run: RunEntry, context: CallContext, background: boolean): Promise<{ until: number; lasting: Lasting }> => {
+    const lasting: Lasting = (await keepsRunning(run)) ? 'marked' : background ? 'background' : false
     return { until: lasting ? Date.now() + timing.quickMs : untilFor(context), lasting }
   }
 
@@ -410,7 +430,7 @@ export const createAgentTools = (
     if (found.length === 0) return notRun(own, asked)
     const last = found.reduce((a, b) => (b.startedAt > a.startedAt ? b : a))
     // What keeps running never ends: it is not waited for.
-    const lasting = await keepsRunning(last)
+    const lasting: Lasting = (await keepsRunning(last)) ? 'marked' : false
     return tell(last, context, '', lasting ? Date.now() : untilFor(context, true), lasting)
   }
 
@@ -442,15 +462,16 @@ export const createAgentTools = (
 
   /** More of a run's output: what matches a search, or a range of lines. Read for this answer only, never saved or logged. */
   const readOutput = (search: string, from: string, count: string) => async (run: RunEntry): Promise<ToolAnswer> => {
-    let text: string
+    let text: string | null
     try {
       const lines = await linesOf(run, KEPT_LINES)
       if (!lines) return refuse(`"${nameOf(run)}" no longer has its output: its terminal was closed more than 30 minutes ago, or it ran again.`)
-      text = ownOutput(lines, { id: run.id, command: await typed(run) })
+      text = ownOutput(lines, await typed(run))
     } catch {
       return refuse(`The output of "${nameOf(run)}" could not be read.`)
     }
-    if (search) return { text: searchOutput(text, search) }
+    if (text === null) return refuse(NOT_SHOWN)
+    if (search) return { text: searchOutput(text, search, searchPattern) }
     const start = Number.parseInt(from, 10)
     const size = Number.parseInt(count, 10)
     return { text: rangeOf(text, Number.isFinite(start) && start !== 0 ? start : -(Number.isFinite(size) ? Math.min(size, 100) : 100), Number.isFinite(size) ? size : undefined) }
@@ -512,7 +533,7 @@ export const createAgentTools = (
         const answer = list(await look(worktree, settings), text('query'))
         return { ...answer, text: `${first}${answer.text}` }
       }
-      const place = await look(worktree, settings)
+      const place = await look(worktree, settings, tool !== 'run_task')
       if (tool === 'run_task') {
         const answer = await run(place, text('task'), text('build'), context, background)
         // A task Gradle did not list yet can be in a shared script: once it listed them, the name may be known.

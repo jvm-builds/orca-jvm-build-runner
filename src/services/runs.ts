@@ -172,6 +172,8 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
     find: async (key: string): Promise<RunEntry | undefined> => (await cell.get()).find((run) => run.key === key),
     /** Brings the list up to date with the exit files and the open terminals. */
     refresh: refreshOnce,
+    /** The same with the exit files alone: Orca is not asked for its terminals. */
+    check: collectOnce,
     /** Lists a run that just started, in place of an earlier run of the same task, and follows it. */
     add: async (run: RunEntry): Promise<void> => {
       try {

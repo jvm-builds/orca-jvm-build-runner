@@ -1,8 +1,11 @@
 // The debugger through the worker, as far as it goes without a JVM: what is saved, and what is refused.
 import { createServer } from 'node:http'
+import { createServer as createSocketServer } from 'node:net'
 import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import type { JsonValue } from 'orca'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { createPacketReader, HANDSHAKE, Writer, type Packet } from './core/jdwp'
 import { sourceId } from './core/source-id'
 import { ensureDir } from './services/cache-dir'
 import * as main from './worker'
@@ -20,10 +23,11 @@ for (const root of roots) {
   for (const dir of ['src/main/java/com/example/shop', 'lib/com/example/lib']) writeFileSync(`${root}/${dir}/Util.java`, 'class Util {}\n')
 }
 
-const mounted = async () => {
+const mounted = async (storage: Record<string, JsonValue> = {}) => {
   let at = 0
   const opened: string[] = []
   const host = mockHost({
+    storage,
     results: {
       'workspace.readContext': () => ({ workspaceId: `ws-${at}`, branch: 'main', displayName: `w${at}`, terminals: [] }),
       'workspace.list': { workspaces: roots.map((path, i) => ({ id: `ws-${i}`, kind: 'worktree', name: `w${i}`, path, branch: 'main', hostId: 'local', project: 'shop', projectId: 'p1' })), truncated: false },
@@ -34,7 +38,7 @@ const mounted = async () => {
     openFile: async (root, path, line) => void opened.push(`edit ${root}/${path}:${line}`),
     openCode: async (root, path) => void opened.push(`${root}/${path}`)
   }), deactivate: main.deactivate }
-  return { worker: await mountWorker(plugin, { host }), opened, goTo: (next: number) => (at = next) }
+  return { host, worker: await mountWorker(plugin, { host }), opened, goTo: (next: number) => (at = next) }
 }
 
 test('a breakpoint is typed by its class, and belongs to its worktree', async () => {
@@ -129,6 +133,86 @@ test('connections are shared by the worktrees of a project', async () => {
   const [{ id }] = (await worker.request('debug.state')).connections
   assert.deepEqual((await worker.request('debug.connection.save', { id, name: '', port: '5005' })).connections, [{ id, name: 'Port 5005', port: 5005 }])
   assert.deepEqual((await worker.request('debug.connection.remove', { id })).connections, [])
+})
+
+const SIZES = { field: 8, method: 8, object: 8, type: 8, frame: 8 }
+const until = async (is: () => Promise<boolean>): Promise<void> => {
+  for (let i = 0; i < 200 && !(await is()); i++) await new Promise((resolve) => setTimeout(resolve, 10))
+}
+
+/** The debug port of a JVM that pauses its threads 1 and 2, whose stacks cannot be read. `refuses`: threads it does not resume. */
+const pausedJvm = async () => {
+  const refuses = new Set<string>()
+  const resumed: string[] = []
+  const server = createSocketServer((socket) => {
+    const read = createPacketReader()
+    let greeted = false
+    const packet = (id: number, flags: number, a: number, b: number, data: Uint8Array): void => {
+      const bytes = new Uint8Array(11 + data.length)
+      const view = new DataView(bytes.buffer)
+      view.setUint32(0, bytes.length)
+      view.setUint32(4, id)
+      bytes.set([flags, a, b], 8)
+      bytes.set(data, 11)
+      socket.write(bytes)
+    }
+    const pause = (thread: string): void =>
+      packet(900 + Number(thread), 0, 64, 100, new Writer(SIZES).byte(1).int(1).byte(1).int(1).id('object', thread).location({ typeTag: 1, type: '1', method: '1', index: 0n }).done())
+    const answer = (one: Packet): void => {
+      if (one.reply) return
+      const to = new Writer(SIZES)
+      const what = `${one.set}.${one.command}`
+      const thread = one.data.length === 8 ? String(one.data[7]) : ''
+      if (what === '1.7') for (let i = 0; i < 5; i++) to.int(8)
+      if (what === '1.1') to.string('Fake').int(17).int(0).string('21').string('Fake VM')
+      if (what === '11.1') to.string(`worker-${thread}`)
+      if (what === '11.3' && !refuses.has(thread)) resumed.push(thread)
+      const error = what === '11.6' ? 13 : what === '11.3' && refuses.has(thread) ? 113 : 0
+      packet(one.id, 0x80, 0, error, error ? new Uint8Array(0) : to.done())
+    }
+    socket.on('data', (chunk) => {
+      if (greeted) return read(chunk).forEach(answer)
+      greeted = true
+      socket.write(HANDSHAKE)
+      if (chunk.length > HANDSHAKE.length) read(chunk.slice(HANDSHAKE.length)).forEach(answer)
+      setTimeout(() => ['1', '2'].forEach(pause), 200)
+    })
+    socket.on('error', () => undefined)
+  })
+  await new Promise<void>((resolve) => server.listen({ host: '127.0.0.1', port: 0 }, resolve))
+  return { port: (server.address() as { port: number }).port, refuses, resumed, close: () => server.close() }
+}
+
+test('a paused thread always shows, and stays there when the JVM does not let it go; the others go on', async () => {
+  const jvm = await pausedJvm()
+  const { worker } = await mounted()
+  const [{ id }] = (await worker.request('debug.connection.save', { name: 'Shop', port: String(jvm.port) })).connections
+  await worker.request('debug.connect', { id })
+  const state = () => worker.request('debug.state')
+  await until(async () => (await state()).stops.length === 2)
+  const { stops } = await state()
+  assert.deepEqual(stops.map(({ threadName }) => threadName).sort(), ['worker-1', 'worker-2'], 'though their stacks could not be read')
+
+  jvm.refuses.add('1')
+  await assert.rejects(worker.request('debug.resume', { thread: null }), /error 113/)
+  assert.deepEqual((await state()).stops.map(({ threadName }) => threadName), ['worker-1'])
+  assert.deepEqual(jvm.resumed, ['2'])
+  const [{ thread }] = (await state()).stops
+  await assert.rejects(worker.request('debug.step', { thread, kind: 'over' }))
+  assert.equal((await state()).stops.length, 1)
+  jvm.refuses.clear()
+  assert.deepEqual((await worker.request('debug.resume', { thread: null })).stops, [])
+  await worker.request('debug.disconnect', { id })
+  jvm.close()
+})
+
+test('the breakpoints of a deleted worktree are forgotten, not those of one that Orca lists or that is still there', async () => {
+  const kept = (root: string, id: string) => ({ id, root, path: SHOP, line: 3, type: 'com.example.shop.OrderService', on: true, pause: 'thread' })
+  ensureDir(`${CACHE}/unlisted`)
+  const { host } = await mounted({ breakpoints: [kept(roots[0], 'a'), kept(`${CACHE}/deleted`, 'b'), kept(`${CACHE}/unlisted`, 'c'), kept(/^[a-z]:/i.test(CACHE) ? 'B:/no-such-drive/shop' : '/gone/shop', 'd')] })
+  const ids = () => (host.data().storage.breakpoints as { id: string }[]).map((one) => one.id)
+  await until(async () => !ids().includes('b'))
+  assert.deepEqual(ids(), /^[a-z]:/i.test(CACHE) ? ['a', 'c', 'd'] : ['a', 'c'])
 })
 
 test('says why it cannot connect, and stays ready for another try', async () => {

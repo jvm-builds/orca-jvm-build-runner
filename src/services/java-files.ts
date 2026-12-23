@@ -4,9 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { languageOf, LANGUAGES } from '../core/languages'
 
 const GIT_MS = 20_000
-/** While someone types, the same list is searched. */
+/** While someone types, the same list is searched. An older one still answers, while Git is asked again. */
 const KEEP_MS = 30_000
 const MAX_WALKED = 20_000
+/** Worktrees whose list is kept: apps are debugged from a few at most, and a list can be long. */
+const MAX_ROOTS = 4
 const PASSED_FOLDERS = new Set(['node_modules', 'build', 'target', 'out', 'bin'])
 
 const askGit = (root: string): Promise<string[] | null> =>
@@ -38,15 +40,36 @@ const walk = (root: string): string[] => {
 
 export type JavaFiles = ReturnType<typeof createJavaFiles>
 
-export const createJavaFiles = () => {
-  let last: { root: string; at: number; paths: Promise<string[]> } | undefined
+export const createJavaFiles = (now: () => number = Date.now, filesIn: (root: string) => Promise<string[]> = async (root) => (await askGit(root)) ?? walk(root)) => {
+  const lists = new Map<string, { at: number; paths: Promise<string[]> }>()
+
+  const ask = (root: string): Promise<string[]> => {
+    const asked = { at: now(), paths: filesIn(root) }
+    const before = lists.get(root)
+    const keep = (one: { at: number; paths: Promise<string[]> }): void => {
+      lists.delete(root)
+      lists.set(root, one)
+      if (lists.size > MAX_ROOTS) lists.delete(lists.keys().next().value!)
+    }
+    // The old list answers until the new one is there, and nobody asks Git twice meanwhile.
+    keep(before ? { at: asked.at, paths: before.paths } : asked)
+    if (before) {
+      const waiting = lists.get(root)
+      void asked.paths.then(() => {
+        // Not over a newer one.
+        if (lists.get(root) === waiting) keep(asked)
+      })
+    }
+    return asked.paths
+  }
 
   return {
-    /** Paths from the worktree's folder, with forward slashes. `fresh`: not those of a moment ago. */
+    /** Paths from the worktree's folder, with forward slashes. `fresh`: as Git has them now, which takes a moment. */
     list: (root: string, fresh = false): Promise<string[]> => {
-      if (last?.root === root && !fresh && Date.now() - last.at < KEEP_MS) return last.paths
-      last = { root, at: Date.now(), paths: askGit(root).then((paths) => paths ?? walk(root)) }
-      return last.paths
+      const known = lists.get(root)
+      if (!known || fresh) return ask(root)
+      if (now() - known.at >= KEEP_MS) void ask(root)
+      return known.paths
     },
     /** Null when it is gone. */
     read: (root: string, path: string): string | null => {

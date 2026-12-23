@@ -97,6 +97,9 @@ export const runTool = (label: string, command: string, cwd: string, env: Record
       timedOut = true
       stop(child, 'SIGTERM')
     }, timeoutMs)
+    // An accented letter can be cut in two by the end of a chunk.
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk) => (stdout += String(chunk)))
     child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
     child.on('error', (error) => {

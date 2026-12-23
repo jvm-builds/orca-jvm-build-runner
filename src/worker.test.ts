@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import type { JsonValue } from 'orca'
+import { shellQuote } from './core/build-command'
 import { isWindows } from './core/tool-run'
 import { writeJar } from './fixtures/jar'
 import { ensureDir } from './services/cache-dir'
@@ -54,7 +55,7 @@ const commands = (host: Host) => (host.callsOf('terminal.create') as { command: 
 const plainCommands = (host: Host) => commands(host).map((command) => command.replace(/^\( trap .*? HUP; (.*) \)$/, '$1').replace(/^& \{ .*?LASTEXITCODE = 0; (.*?); \$code = .*$/, '$1'))
 /** Ends the nth started command the way a shell does: writes its exit code to the file it names. */
 const endRun = (host: Host, exitCode: number, nth = -1) => {
-  const file = /[\w:/.-]+\/runs\/[a-z0-9]+/.exec(commands(host).at(nth) ?? '')![0]
+  const file = /[^\s'">]+\/runs\/[a-z0-9]+/.exec(commands(host).at(nth) ?? '')![0]
   writeFileSync(file, `${exitCode}\n`)
 }
 const notices = (host: Host) => (host.callsOf('notifications.show') as { title: string }[]).map((call) => call.title)
@@ -279,7 +280,7 @@ test('runs a Gradle task from the build folder with the wrapper', async () => {
 
 const LINE = { buildId: `gradle:${SHOP}`, module: null, line: ':app:seedDB && :app:deploy' }
 /** Marks the nth started command as done with its first step, the way its shell does. */
-const endStep = (host: Host, step: number, nth = -1) => writeFileSync(/[\w:/.-]+\/runs\/[a-z0-9]+\.step/.exec(commands(host).at(nth) ?? '')![0], `${step}\n`)
+const endStep = (host: Host, step: number, nth = -1) => writeFileSync(/[^\s'">]+\/runs\/[a-z0-9]+\.step/.exec(commands(host).at(nth) ?? '')![0], `${step}\n`)
 
 test('a saved command: pinned at once, run step by step, changed and deleted', async () => {
   const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'posix' })
@@ -294,7 +295,7 @@ test('a saved command: pinned at once, run step by step, changed and deleted', a
 
   const { key, title: _title, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = row
   const started = await worker.request('script.run', input)
-  const step = /\S+\.step/.exec(commands(host)[0])![0]
+  const step = shellQuote(/[^\s'">]+\.step/.exec(commands(host)[0])![0])
   assert.deepEqual(plainCommands(host), [`cd ${SHOP} && ./gradlew :app:seedDB && echo 1 >| ${step} && ./gradlew :app:deploy`])
   assert.deepEqual((host.callsOf('terminal.create') as { title: string }[]).map((call) => call.title), ['Reset DB · shop'])
   assert.equal(started.runs[0].command, `cd ${SHOP} && ./gradlew :app:seedDB && ./gradlew :app:deploy`, 'shown without what follows the steps')
@@ -571,7 +572,7 @@ test('Maven: runs a phase with the modules it needs, and a goal where its plugin
   await worker.request('script.run', inModule('app', 'shop-app', 'test'))
   await worker.request('script.run', inModule('', 'shop', 'flyway:migrate'))
   const { sections } = await worker.request('script.run', inModule('e2e', 'shop-e2e', 'verify'))
-  const run = (args: string) => `cd ${JAVA}/shop && ./mvnw ${args} -Dmaven.repo.local=${M2}`
+  const run = (args: string) => `cd ${JAVA}/shop && ./mvnw ${args} ${shellQuote(`-Dmaven.repo.local=${M2}`)}`
   assert.deepEqual(plainCommands(host), [run('-pl app -am test'), run('-pl app flyway:migrate'), run('-Pe2e -pl e2e -am verify')])
   assert.deepEqual(sections[0].rows.map((row) => [row.command, row.projectName]).sort(), [
     ['mvnw -Pe2e -pl e2e -am verify', 'shop-e2e'], ['mvnw -pl app -am test', 'shop-app'], ['mvnw -pl app flyway:migrate', 'shop']
@@ -822,7 +823,7 @@ test('build times are only looked for where there is a Gradle build', async () =
 })
 
 /** The exit file of the nth started command, which its step file is named after. */
-const exitFileOf = (host: Host, nth = -1): string => /[\w:/.-]+\/runs\/[a-z0-9]+/.exec(commands(host).at(nth) ?? '')![0]
+const exitFileOf = (host: Host, nth = -1): string => /[^\s'">]+\/runs\/[a-z0-9]+/.exec(commands(host).at(nth) ?? '')![0]
 
 const HOOKS = { before: 'docker compose up -d db', after: 'docker compose down', always: false }
 
@@ -837,8 +838,8 @@ test('hooks: kept for the project, run from the worktree around the task, a fail
 
   await worker.request('script.run', INPUT)
   const [line] = commands(host)
-  assert.ok(line.includes(`echo before >| ${exitFileOf(host)}.step && ( cd ${ROOT} && eval 'docker compose up -d db' ) && echo 0 >| ${exitFileOf(host)}.step && cd ${SHOP} && ./gradlew :app:build`), line)
-  assert.ok(line.includes(`if [ $c -eq 0 ]; then echo after $c >> ${exitFileOf(host)}.step; ( cd ${ROOT} && eval '\\''docker compose down'\\'' )`), line)
+  assert.ok(line.includes(`echo before >| ${shellQuote(`${exitFileOf(host)}.step`)} && ( cd ${ROOT} && eval 'docker compose up -d db' ) && echo 0 >| ${shellQuote(`${exitFileOf(host)}.step`)} && cd ${SHOP} && ./gradlew :app:build`), line)
+  assert.ok(line.includes(`if [ $c -eq 0 ]; then echo after $c >> ${shellQuote(`${exitFileOf(host)}.step`).replace(/'/g, `'\\''`)}; ( cd ${ROOT} && eval '\\''docker compose down'\\'' )`), line)
   assert.equal((await worker.request('runner.state')).runs[0].command, `cd ${SHOP} && ./gradlew :app:build`, 'rows show the task')
 
   writeFileSync(`${exitFileOf(host)}.step`, 'before\n')
@@ -917,7 +918,7 @@ test('run options: variables in the terminal, JVM options through the init scrip
   await worker.request('script.run', INPUT)
   const init = `${CACHE}/gradle/run-options.gradle`
   assert.deepEqual(plainCommands(host), [
-    `export DB_URL=jdbc:h2:mem SPRING_PROFILES_ACTIVE=dev JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-Xmx1g"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${init}`
+    `export DB_URL=jdbc:h2:mem SPRING_PROFILES_ACTIVE=dev JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-Xmx1g"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${shellQuote(init)}`
   ])
   assert.match(readFileSync(init, 'utf8'), /System\.getenv\('JVM_BUILD_RUNNER_OPTIONS'\)/)
   const [run] = (await worker.request('runner.state')).runs
@@ -991,7 +992,7 @@ test('debug: the debugger listens before the task starts, each of its JVMs conne
   assert.ok(port && port > 1024)
   const init = `${CACHE}/gradle/run-options.gradle`
   assert.deepEqual(plainCommands(host), [
-    `export JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=localhost:${port}"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${init}`
+    `export JVM_BUILD_RUNNER_OPTIONS='{"jvm":["-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=localhost:${port}"],"args":[]}'; cd ${SHOP} && ./gradlew :app:build -I ${shellQuote(init)}`
   ])
   assert.equal(runs[0].command, `cd ${SHOP} && ./gradlew :app:build`)
   assert.deepEqual((await worker.request('debug.state')).listening, [{ run: id, name: ':app:build', port, apps: 0 }], 'a task of a module says which')

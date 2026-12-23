@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { reportFiles, testResultsOf } from './test-reports'
+import { createTestReports, reportFiles, testResultsOf } from './test-reports'
 
 const ROOT = `${tmpdir().replace(/\\/g, '/')}/orca-jvm-test-reports-${Date.now().toString(36)}`
 
@@ -31,6 +31,24 @@ test("the reports a run wrote, Gradle's and Maven's, not older ones", () => {
     // Up to date: nothing was written since it started.
     assert.equal(testResultsOf({ tool: 'gradle', target: { buildId: `gradle:${ROOT}/gradle`, module: '' }, startedAt: Date.now() + 60_000 }), null)
     assert.equal(testResultsOf({ tool: 'shell', target: { buildId: `shell:${ROOT}`, module: '' }, startedAt: since }), null)
+  } finally {
+    rmSync(ROOT, { force: true, recursive: true })
+  }
+})
+
+test('a run that ended keeps its own results: the next run writes other reports', () => {
+  try {
+    const run = { id: 'run00001', key: 'k', projectPath: 'p', projectName: 'shop', script: 'test', tool: 'gradle' as const, target: { buildId: `gradle:${ROOT}/kept`, module: '' }, terminalId: 't', workspaceId: 'w', command: 'x', startedAt: Date.now() - 1000 }
+    const path = `${ROOT}/kept/build/test-results/test/TEST-shop.A.xml`
+    const reports = createTestReports()
+    report(path, '<testcase name="a" classname="shop.A"/>')
+    assert.equal(reports.of(run)?.passed, 1)
+    report(path, '<testcase name="a" classname="shop.A"/><testcase name="b" classname="shop.A"/>')
+    assert.equal(reports.of(run)?.passed, 2, 'it still ran')
+    const ended = { ...run, exitCode: 0, finishedAt: Date.now() }
+    assert.equal(reports.of(ended)?.passed, 2)
+    report(path, '<testcase name="a" classname="shop.A"><failure message="no"/></testcase>')
+    assert.deepEqual([reports.of(ended)?.passed, reports.of(ended)?.failed], [2, 0])
   } finally {
     rmSync(ROOT, { force: true, recursive: true })
   }

@@ -33,6 +33,27 @@ release moves them under its version.
   agent can start something in the background itself, such as a server it knows.
 - A line typed to run once, yours or an agent's, has a ☆ in the Running tab: it saves the line as a command named
   after it, pinned in the Frequent tab. The same line kept twice is one command.
+- The values of run options never reach an agent. Long ones, or several, could be at the start of the output it read.
+  When the plugin cannot tell the typed line from the output, the agent gets no output, and is told why.
+- With Gradle, your JVM options and program arguments come after those of the build files, and so does what
+  connects a task to the debugger: a `jvmArgs = [...]`, `args = [...]` or `maxHeapSize` in a build file took them away.
+- In PowerShell, a `&`, `|`, `<`, `>` or `^` in an option, such as `--url=http://localhost/?a=1&b=2`, goes to Gradle or
+  Maven as it is: Windows ran what followed it as a command. One with a double quote too is refused, with the reason.
+- Tasks and modules that come after a pattern such as `'**/*.xml'` in a Gradle build file are found.
+- Very large projects: the panel no longer misses a change of the runs, and a list too long for Orca is cut, and says
+  so.
+- Debugger: a thread that is paused always shows in the Debug tab, also when its variables cannot be read or the app did
+  not let it go on, and one that cannot go on no longer keeps the others paused. A stop shows at once in a big project.
+- Breakpoints of a deleted worktree are forgotten.
+- The keyboard's focus stays where it was in the panel when a run starts or ends.
+- An agent that runs a task you are starting at that moment gets that run, not "It did not start". A search of its own
+  in an output that would take too long is given up, instead of holding the plugin.
+- Accented letters in what Gradle and Maven print when they list tasks are never garbled.
+- Agents get the state and the output of a run faster in big projects, and looking at the other worktrees no longer
+  holds the panel.
+- Ask an agent to run a build in the background, such as "run the tests in the background", and it goes on once the
+  build started, then waits for its end before it says that something works. It was told the build keeps running until
+  it is stopped, like a server, and could forget its result.
 
 ## 0.11.0 (2026-12-21)
 
