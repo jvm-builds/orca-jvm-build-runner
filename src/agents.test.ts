@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { JsonValue } from 'orca'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -68,9 +69,28 @@ const endRun = async (host: Host, exitCode: number) => {
 
 type Answer = { result?: { tools?: { name: string }[]; content?: { text: string }[]; isError?: boolean; instructions?: string }; error?: { code: number } }
 
-const post = (body: unknown, token?: string) => {
+/** What the plugin answered, once it answered all of it. */
+type Reply = { status: number; text: () => Promise<string>; json: () => Promise<unknown> }
+
+/**
+ * Posts to the plugin with node:http, as the agents' bridge does. Not with fetch: it refuses ports such as 6665, which
+ * Windows can give the plugin's server when its random ports start at 1025.
+ */
+const post = (body: unknown, token?: string): Promise<Reply> => {
   const endpoint = JSON.parse(readFileSync(ENDPOINT, 'utf8')) as { port: number; token: string }
-  return fetch(`http://127.0.0.1:${endpoint.port}/`, { method: 'POST', headers: { authorization: `Bearer ${token ?? endpoint.token}` }, body: JSON.stringify(body) })
+  const sent = JSON.stringify(body)
+  const headers = { authorization: `Bearer ${token ?? endpoint.token}`, 'content-type': 'application/json', 'content-length': new TextEncoder().encode(sent).length }
+  return new Promise((resolve, reject) => {
+    const call = request({ host: '127.0.0.1', port: endpoint.port, method: 'POST', path: '/', headers }, (response) => {
+      let text = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk) => (text += chunk))
+      response.on('error', reject)
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, text: async () => text, json: async () => JSON.parse(text) as unknown }))
+    })
+    call.on('error', reject)
+    call.end(sent)
+  })
 }
 const ask = async (method: string, params: object = {}, cwd = `${ROOT}/shop/app`): Promise<Answer> =>
   (await post({ cwd, message: { jsonrpc: '2.0', id: 1, method, params } })).json() as Promise<Answer>
@@ -456,7 +476,7 @@ test('the MCP server of the manifest passes messages on from the folder of the a
 })
 
 /** The lines of a streamed answer: progress messages, then the answer. */
-const linesOf = async (response: Response): Promise<(Answer & { method?: string; params?: { progressToken?: string; progress?: number; message?: string } })[]> =>
+const linesOf = async (response: Reply): Promise<(Answer & { method?: string; params?: { progressToken?: string; progress?: number; message?: string } })[]> =>
   (await response.text()).split('\n').filter(Boolean).map((line) => JSON.parse(line) as Answer)
 
 test('Claude Code is told after a short wait that a run still runs, and task_status waits for its end', async () => {

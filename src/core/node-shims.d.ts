@@ -53,6 +53,18 @@ declare module 'node:http' {
     unref(): void
   }
   export function createServer(answer: (request: IncomingMessage, response: ServerResponse) => void): Server
+  /** For the tests, which call the plugin as the agents' bridge does. */
+  export type ClientResponse = {
+    statusCode?: number
+    setEncoding(encoding: 'utf8'): void
+    on(event: 'data', listener: (chunk: string) => void): ClientResponse
+    on(event: 'end', listener: () => void): ClientResponse
+    on(event: 'error', listener: (error: Error) => void): ClientResponse
+  }
+  export function request(
+    options: { host: string; port: number; method: string; path: string; headers: Record<string, string | number> },
+    answered: (response: ClientResponse) => void
+  ): { on(event: 'error', listener: (error: Error) => void): void; end(body: string): void }
 }
 
 declare module 'node:crypto' {
