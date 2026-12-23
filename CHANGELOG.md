@@ -5,6 +5,8 @@ release moves them under its version.
 
 ## Unreleased
 
+## 0.12.0 (2026-12-23)
+
 - A finished run says how many tests passed and failed, such as `✓ 214 ✗ 2`, with the skipped ones in its tooltip. The
   numbers come from the JUnit reports that Gradle and Maven write, whatever the task.
 - When a run an agent started fails, the agent reads first the failed tests, with their message and where in your code,

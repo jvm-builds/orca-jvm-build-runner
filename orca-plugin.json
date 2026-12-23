@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "runner",
   "name": "JVM Build Runner",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "For Gradle, Maven and Java projects: find and run the tasks and goals of the focused workspace, multi-module builds included, save commands and scripts of your own, let your agents run them from their chat, see how every run ended, and debug a running Java app.",
   "cover": {
     "path": "resources/cover.png",
